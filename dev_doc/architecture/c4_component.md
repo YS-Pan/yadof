@@ -121,8 +121,9 @@
 
 - `cli` routes explicit commands and workspace arguments.
 - `tools` contains optional inspection, history, adapter-copy, and task-support
-  utilities. Its explicit Windows Condor GUI is an operational shell over existing
-  optimization and history APIs plus pool commands, outside core execution.
+  utilities. Its Windows optimization GUI selects the existing fast, local, or
+  distributed CLI path; pool controls appear only in HTCondor mode. It remains
+  outside core execution.
   Folder selection, workspace initialization and confirmed reset are independent
   GUI actions. Selection changes only the current directory; initialization delegates
   to the installed `init` CLI in the GUI's environment for that directory.

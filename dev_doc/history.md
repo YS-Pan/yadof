@@ -58,3 +58,9 @@ HTCondor GUI ?? workspace ??????????????????Windows ????
 和 surrogate viewer 的独立 `.pyw`，各自实现代码放在子目录。用户工具箱提供单文件
 AEDT 桌面界面，复用独立的解析与原子备份模块，仅导出 `OptimizationSetup1` 中勾选的
 变量。主 GUI 增加 tools 入口和按次清零的累计耗时；所有桌面入口使用所属安装的解释器。
+
+## 0.9.0：GUI 本机运行模式
+
+主 GUI 可切换 local、fast 和 HTCondor（distributed）模式。local 与 fast 直接使用既有
+本机执行路径，并隐藏集群专用控件；停止本机任务不再调用 Condor 命令。HTCondor 入口和
+集群控制能力继续保留。

@@ -73,21 +73,30 @@ def test_parse_status_converts_disk_and_preserves_machine() -> None:
     assert rows[1].cpus_usage == "1.5"
 
 
-def test_optimization_command_validates_generation_range() -> None:
+@pytest.mark.parametrize("mode", ("local", "fast", "distributed"))
+def test_optimization_command_validates_generation_range(mode) -> None:
     workspace = Path("C:/study")
-    assert condor_gui.optimization_command("python.exe", workspace, 5, 3) == [
+    assert condor_gui.optimization_command("python.exe", workspace, 5, 3, mode=mode) == [
         "python.exe", "-m", "yadof", "run", "--workspace", str(workspace),
         "--start-generation", "5", "--generations", "3",
+        "--mode", mode,
         "--smoke-test",
     ]
     with pytest.raises(ValueError):
         condor_gui.optimization_command("python.exe", workspace, -1, 3)
     with pytest.raises(ValueError):
         condor_gui.optimization_command("python.exe", workspace, 0, 0)
+    with pytest.raises(ValueError, match="运行模式"):
+        condor_gui.optimization_command("python.exe", workspace, 0, 1, mode="unknown")
 
 
 @pytest.mark.parametrize("smoke_test", (True, False))
-def test_start_passes_smoke_checkbox_selection_to_run_cli(smoke_test, monkeypatch) -> None:
+@pytest.mark.parametrize(("selected_mode", "run_mode"), (
+    ("local", "local"), ("fast", "fast"), ("HTCondor", "distributed"),
+))
+def test_start_passes_mode_and_smoke_selection_to_run_cli(
+    selected_mode, run_mode, smoke_test, monkeypatch,
+) -> None:
     from yadof.cli import build_parser
 
     launches = []
@@ -99,12 +108,14 @@ def test_start_passes_smoke_checkbox_selection_to_run_cli(smoke_test, monkeypatc
     app.start_var = SimpleNamespace(get=lambda: "2")
     app.generations_var = SimpleNamespace(get=lambda: "3")
     app.smoke_var = SimpleNamespace(get=lambda: smoke_test)
+    app.mode_var = SimpleNamespace(get=lambda: selected_mode)
     app.process = None
     app.running = app.stopping = app.initializing = app.clearing = app.viewing = False
     app.clearing_queue = False
     app.start_button = SimpleNamespace(configure=lambda **kwargs: None)
     app.workspace_entry = app.workspace_button = app.init_button = app.clear_button = app.start_button
     app.clear_queue_button = SimpleNamespace(configure=lambda **kwargs: None)
+    app.mode_selector = SimpleNamespace(configure=lambda **kwargs: None)
     app.view_buttons = []
     progress_settings = []
     progress_labels = []
@@ -125,7 +136,9 @@ def test_start_passes_smoke_checkbox_selection_to_run_cli(smoke_test, monkeypatc
     assert Path(parsed.workspace) == workspace
     assert parsed.start_generation == 2
     assert parsed.generations == 3
+    assert parsed.mode == run_mode
     assert parsed.smoke_test is smoke_test
+    assert app.run_mode == run_mode
     assert progress_settings == [{"maximum": 1, "value": 0}]
     assert progress_labels == ["等待第 3 代（索引 2）"]
 
@@ -264,6 +277,28 @@ def test_stop_attempts_condor_rm_after_process_stop_error() -> None:
     assert calls[-1] == ("condor_rm", "-all")
 
 
+@pytest.mark.parametrize("mode", ("local", "fast"))
+def test_local_stop_never_calls_condor(mode) -> None:
+    calls = []
+
+    class Process:
+        pid = 123
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            calls.append(("terminate",))
+
+    def fake_run(command, **kwargs):
+        calls.append(tuple(command))
+        assert command[0] == "taskkill"
+        return subprocess.CompletedProcess(command, 0, "done", "")
+
+    assert condor_gui.stop_optimization(Process(), mode=mode, run=fake_run) == ""
+    assert len(calls) == 1
+
+
 def test_run_exit_waits_for_condor_rm_before_reenabling_start() -> None:
     class Widget:
         state = None
@@ -295,6 +330,7 @@ def test_run_exit_waits_for_condor_rm_before_reenabling_start() -> None:
     app.init_button = Widget()
     app.clear_button = Widget()
     app.clear_queue_button = Widget()
+    app.mode_selector = Widget()
     app.view_buttons = []
     app._log = lambda message: None
 
@@ -456,6 +492,7 @@ def test_clear_queue_button_is_independent_and_recovers_after_completion(
     workspace_gui, monkeypatch, synchronous_gui_workers, outcome,
 ):
     app, _ = workspace_gui
+    app.mode_var.set("HTCondor")
     process = SimpleNamespace(poll=lambda: None)
     app.process = process
     app.running = True
@@ -494,6 +531,33 @@ def test_clear_queue_button_is_independent_and_recovers_after_completion(
     else:
         assert not errors
         assert refreshes == [True]
+
+
+def test_gui_mode_switch_hides_condor_controls_and_polls_only_in_htcondor(
+    workspace_gui, monkeypatch, synchronous_gui_workers,
+):
+    app, _ = workspace_gui
+    calls = []
+    monkeypatch.setattr(condor_gui, "query_status", lambda: calls.append("status") or [])
+    assert app.mode_selector["values"] == ("local", "fast", "HTCondor")
+
+    for mode in ("local", "fast"):
+        app.mode_var.set(mode)
+        app._mode_changed()
+        app._periodic_refresh()
+        assert app.interval_controls.winfo_manager() == ""
+        assert app.condor_actions.winfo_manager() == ""
+        assert app.condor_bar.winfo_manager() == ""
+        assert app.slot_frame.winfo_manager() == ""
+    assert calls == []
+
+    app.mode_var.set("HTCondor")
+    app._mode_changed()
+    assert calls == ["status"]
+    assert app.interval_controls.winfo_manager() == "pack"
+    assert app.condor_actions.winfo_manager() == "pack"
+    assert app.condor_bar.winfo_manager() == "grid"
+    assert app.slot_frame.winfo_manager() == "grid"
 
 
 def test_slot_job_ids_follow_each_status_refresh(workspace_gui):

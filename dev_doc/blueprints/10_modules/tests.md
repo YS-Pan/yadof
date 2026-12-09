@@ -52,6 +52,8 @@ for separately authorized real adapter smoke or performance work.
 
 - package metadata, wheel/sdist members, console entry point, clean external install,
   and read-only site-packages operation;
+- GUI local/fast/HTCondor mode selection, backend CLI overrides, Condor-only control
+  visibility and polling, and local stop without scheduler commands;
 - initialization no-overwrite behavior, marker/check diagnostics, explicit paths,
   config precedence, normalized `[0, 1]` starter cost behavior, and two-workspace
   task/module isolation;

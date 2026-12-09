@@ -28,7 +28,7 @@ The Python import paths are rooted at `yadof.tools.yadof_tools` in this release.
 `aedt_parameters/` parser/publication package. Its Tk application is implemented
 in the single `aedt_parameters_gui.pyw`, not in a second GUI module.
 
-The Windows `condor_gui.py` desktop controller lives in `tools`. Its thin
+The Windows optimization desktop controller lives in `tools`. Its thin
 double-clickable `condor_gui.pyw` source-checkout launcher lives at the repository
 root. The portable installed launcher lives under `src/yadof/tools/` and is
 published both in the package and beside `yadof-gui.exe` in `Scripts/` by ordinary
@@ -45,7 +45,8 @@ same D-drive environment used for development acceptance. The installed
 These entry points are explicitly operational, not passive history viewers.
 The installed `yadof-gui`
 GUI script opens one explicit workspace, starts
-the existing `yadof run` CLI in a child process with visible generation bounds,
+the existing `yadof run` CLI in a child process with visible generation bounds and
+an explicit `--mode` chosen from local, fast, and HTCondor (distributed),
 prefilling the process working directory's `workspace` folder when no path is
 supplied. The checkout launcher prefers its adjacent `workspace` directory when
 present, since Windows double-click launches may start in another directory. The
@@ -71,7 +72,11 @@ including the interval before the subprocess-start event arrives. Views are
 serialized and cannot overlap initialization or clearing; queued worker results
 release controls on the Tk thread. Cleanup errors warn about possible partial
 deletion and leave the generation unchanged.
-The controller maps a default-checked **启用 smoke job** checkbox to an explicit
+The GUI defaults to local mode. Its mode selector is disabled while workspace or
+run operations are active. Local and fast hide the refresh interval, queue controls,
+pool status, and slot table; no Condor query runs until HTCondor is selected. Local
+and fast stop only the launched process tree, whereas distributed stop also removes
+jobs with `condor_rm -all`. The controller maps a default-checked **启用 smoke job** checkbox to an explicit
 `--smoke-test` or `--no-smoke-test` override for each launch without modifying
 workspace configuration. It parses the child's generation-scoped population
 progress lines on the Tk event thread to update a determinate bar. HTCondor's
@@ -90,9 +95,9 @@ The independent **tools** button opens that installation's `yadof/tools` categor
 root in Windows Explorer. It needs no
 workspace and remains available during optimization; opening errors use the normal
 GUI error display.
-The controller stops that child process tree before running the user-requested global
-`condor_rm -all`, and supports selected-mode drain and cancellation for a machine.
-The independent **清空队列** button shares the `condor_rm -all` command helper
+In HTCondor mode the controller stops that child process tree before running the
+user-requested global `condor_rm -all`, and supports selected-mode drain and
+cancellation for a machine. The independent **清空队列** button shares the `condor_rm -all` command helper
 with stop, works without a workspace, and never stops the optimizer process or
 resets workspace/progress data. A worker sends completion/error through the event
 queue. Its pending flag prevents repeat requests and workspace startup/cleanup or

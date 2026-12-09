@@ -99,7 +99,7 @@ tools/
   yadof_tools/
     viewcost.pyw, viewtime.pyw, viewerror.pyw, surrogateviewer.pyw
     cost_viewer/, view_time/, view_error/, surrogate_viewer/
-    console/                 main HTCondor GUI
+    console/                 main optimization GUI with optional HTCondor controls
     _shared/                 runtime gateway, desktop coordinator, workspace APIs
   user_tools/
     aedt_parameters_gui.pyw   complete AEDT desktop UI

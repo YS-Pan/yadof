@@ -421,10 +421,10 @@ output. Missing, nested, or malformed zip contents become per-individual diagnos
 
 ## History and tools
 
-### Windows HTCondor GUI
+### Windows optimization GUI
 
 The optional desktop launcher `yadof-gui --workspace PATH` opens the yadof
-HTCondor control window without a console. Ordinary pip installation also places
+optimization window without a console. Ordinary pip installation also places
 `condor_gui.pyw` in that Python environment's `Scripts` directory. Double-click it
 to use that installation's `yadof-gui.exe`; it works even when Windows associates
 `.pyw` with another Python. No extra installer or source checkout is required.
@@ -479,14 +479,19 @@ the workspace marker, configuration, or campaign lock. Stop the campaign before
 clearing. Unlike this full GUI reset, CLI `history clear` preserves extra files
 below `recorded_data/`.
 
-Set a zero-based start generation and a positive number of generations, then press
-**开始优化**. This runs the same `yadof run --workspace PATH
---start-generation N --generations M` command as the CLI. The **启用 smoke job**
+Choose **local**, **fast**, or **HTCondor** in **运行模式**, then set a zero-based start
+generation and a positive number of generations and press **开始优化**. The GUI defaults
+to local and passes `--mode local|fast|distributed` to the existing `yadof run`
+command. Local runs prepared workflows on this machine; fast runs task evaluation
+sessions in local worker processes. Neither mode needs HTCondor configuration, checks
+the pool, or uses Condor commands when starting or stopping. Selecting HTCondor
+uses the distributed backend and reveals its queue and slot controls. The mode
+selector is locked while a run or workspace operation is active. The **启用 smoke job**
 checkbox is checked by default. Checked adds `--smoke-test`; unchecked adds
 `--no-smoke-test`. This choice overrides `OPTIMIZE_SMOKE_TEST_ENABLED` for that
 launch without editing the workspace configuration. The **停止优化** button
-stops the launched process tree and then runs `condor_rm -all`.
-The independent **清空队列** button runs `condor_rm -all` without stopping the
+stops the launched process tree. In HTCondor mode it also runs `condor_rm -all`.
+The HTCondor-only **清空队列** button runs `condor_rm -all` without stopping the
 optimization process or changing workspace data. It also works before a workspace
 is selected. Both actions request removal of all jobs in the current scheduler,
 including jobs submitted outside this GUI; HTCondor permits removal by the job
@@ -528,8 +533,10 @@ Python. The installed CLI command names and arguments remain unchanged. Python
 callers use the categorized `yadof.tools.yadof_tools` and
 `yadof.tools.user_tools.aedt_parameters` import paths.
 
-The slot table queries `condor_status` immediately and every 10 seconds by
-default; the interval can be changed in seconds. It shows Name, Machine, Activity,
+In HTCondor mode, the slot table queries `condor_status` when selected and every
+10 seconds by default; the interval can be changed in seconds. The refresh interval,
+queue controls, pool status and slot table are hidden in local and fast modes. The
+table shows Name, Machine, Activity,
 任务编号 (JobId), Cpus, Memory(MB), Disk(MB), and CpusUsage. The task number is the
 slot's `JobId` ClassAd attribute, such as `152.3`, matching the queue's
 `ClusterId.ProcId`. Idle slots and unavailable job IDs show `—`; every status

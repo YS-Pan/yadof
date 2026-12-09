@@ -1,4 +1,4 @@
-"""Windows desktop controls for one yadof workspace and an HTCondor pool."""
+"""Windows desktop controls for one yadof workspace and its execution backend."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ CONDOR_PENDING_LINE = re.compile(
     r"^\[yadof\] htcondor: pending=(?P<pending>\d+)/(?P<total>\d+)$"
 )
 DRAIN_MODES = ("graceful", "quick", "fast")
+GUI_MODES = {"local": "local", "fast": "fast", "HTCondor": "distributed"}
 
 
 def format_elapsed_time(seconds: float) -> str:
@@ -163,13 +164,16 @@ def parse_status(output: str) -> list[SlotStatus]:
 
 def optimization_command(
     interpreter: str, workspace: Path, start_generation: int, generations: int,
-    *, smoke_test: bool = True,
+    *, mode: str = "local", smoke_test: bool = True,
 ) -> list[str]:
     if start_generation < 0 or generations < 1:
         raise ValueError("起始代数必须 ≥ 0，运行代数必须 ≥ 1")
+    if mode not in GUI_MODES.values():
+        raise ValueError("运行模式必须是 local、fast 或 distributed")
     return [
         interpreter, "-m", "yadof", "run", "--workspace", str(workspace),
         "--start-generation", str(start_generation), "--generations", str(generations),
+        "--mode", mode,
         "--smoke-test" if smoke_test else "--no-smoke-test",
     ]
 
@@ -272,8 +276,10 @@ def clear_condor_queue(*, run: Callable = subprocess.run) -> str:
     return (result.stdout or "condor_rm -all 已执行").strip()
 
 
-def stop_optimization(process: subprocess.Popen, *, run: Callable = subprocess.run) -> str:
-    """Stop the launched process tree, then remove all queued Condor jobs."""
+def stop_optimization(
+    process: subprocess.Popen, *, mode: str = "distributed", run: Callable = subprocess.run,
+) -> str:
+    """Stop the launched process tree and clear Condor jobs for distributed runs."""
 
     errors: list[str] = []
     removal_message = ""
@@ -291,10 +297,11 @@ def stop_optimization(process: subprocess.Popen, *, run: Callable = subprocess.r
                 process.terminate()
     except (OSError, subprocess.TimeoutExpired) as exc:
         errors.append(f"无法停止优化进程：{exc}")
-    try:
-        removal_message = clear_condor_queue(run=run)
-    except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
-        errors.append(f"condor_rm -all：{exc}")
+    if mode == "distributed":
+        try:
+            removal_message = clear_condor_queue(run=run)
+        except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+            errors.append(f"condor_rm -all：{exc}")
     if errors:
         raise RuntimeError("；".join(errors))
     return removal_message
@@ -320,8 +327,10 @@ class CondorGUI:
         self.progress_generation_index: int | None = None
         self.progress_phase = "waiting"
         self.elapsed_started_at: float | None = None
+        self.run_mode = "local"
         self.slots: dict[str, SlotStatus] = {}
         self.workspace_var = tk.StringVar(value=str(workspace or Path.cwd() / "workspace"))
+        self.mode_var = tk.StringVar(value="local")
         self.start_var = tk.StringVar(value="0")
         self.generations_var = tk.StringVar(value="50")
         self.interval_var = tk.StringVar(value="10")
@@ -330,13 +339,14 @@ class CondorGUI:
         self.elapsed_var = tk.StringVar(value="仿真总耗时：00:00:00")
         self.state_var = tk.StringVar(value="就绪")
         self.pool_var = tk.StringVar(value="Condor：等待查询")
-        root.title("yadof · HTCondor 控制台")
+        root.title("yadof · 优化控制台")
         root.geometry("1050x720")
         root.minsize(800, 560)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         frame = ttk.Frame(root, padding=12)
         frame.pack(fill="both", expand=True)
+        self.frame = frame
         frame.columnconfigure(1, weight=1)
         frame.rowconfigure(3, weight=1)
         frame.rowconfigure(5, weight=1)
@@ -363,13 +373,22 @@ class CondorGUI:
         controls.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(12, 8))
         settings = ttk.Frame(controls)
         settings.pack(anchor="w")
+        ttk.Label(settings, text="运行模式").pack(side="left", padx=(0, 5))
+        self.mode_selector = ttk.Combobox(
+            settings, textvariable=self.mode_var, values=tuple(GUI_MODES),
+            state="readonly", width=10,
+        )
+        self.mode_selector.pack(side="left", padx=(0, 16))
+        self.mode_selector.bind("<<ComboboxSelected>>", self._mode_changed)
         for label, variable, width in (
             ("起始代数", self.start_var, 7),
             ("总共运行代数", self.generations_var, 7),
-            ("刷新间隔（秒）", self.interval_var, 6),
         ):
             ttk.Label(settings, text=label).pack(side="left", padx=(0, 5))
             ttk.Entry(settings, textvariable=variable, width=width).pack(side="left", padx=(0, 16))
+        self.interval_controls = ttk.Frame(settings)
+        ttk.Label(self.interval_controls, text="刷新间隔（秒）").pack(side="left", padx=(0, 5))
+        ttk.Entry(self.interval_controls, textvariable=self.interval_var, width=6).pack(side="left")
         actions = ttk.Frame(controls)
         actions.pack(fill="x", pady=(8, 0))
         ttk.Checkbutton(
@@ -379,7 +398,10 @@ class CondorGUI:
         self.start_button.pack(side="left", padx=4)
         self.stop_button = ttk.Button(actions, text="停止优化", command=self.stop, state="disabled")
         self.stop_button.pack(side="left", padx=4)
-        self.clear_queue_button = ttk.Button(actions, text="清空队列", command=self.clear_queue)
+        self.condor_actions = ttk.Frame(actions)
+        self.clear_queue_button = ttk.Button(
+            self.condor_actions, text="清空队列", command=self.clear_queue,
+        )
         self.clear_queue_button.pack(side="left", padx=4)
 
         progress_row = ttk.Frame(controls)
@@ -397,6 +419,7 @@ class CondorGUI:
 
         bar = ttk.Frame(frame)
         bar.grid(row=2, column=0, columnspan=3, sticky="ew")
+        self.condor_bar = bar
         ttk.Label(bar, textvariable=self.pool_var).pack(side="left")
         ttk.Button(bar, text="刷新", command=self.refresh).pack(side="right", padx=4)
         ttk.Button(bar, text="取消 Drain 选中机器", command=self.cancel_drain).pack(side="right", padx=4)
@@ -404,6 +427,7 @@ class CondorGUI:
 
         slot_frame = ttk.Frame(frame)
         slot_frame.grid(row=3, column=0, columnspan=3, sticky="nsew")
+        self.slot_frame = slot_frame
         slot_frame.rowconfigure(0, weight=1)
         slot_frame.columnconfigure(0, weight=1)
         columns = (
@@ -436,9 +460,24 @@ class CondorGUI:
         log_scroll = ttk.Scrollbar(frame, orient="vertical", command=self.log.yview)
         log_scroll.grid(row=5, column=3, sticky="ns")
         self.log.configure(yscrollcommand=log_scroll.set)
+        self._mode_changed()
         self.root.after(100, self._drain_events)
-        self.root.after(0, self.refresh)
         self.root.after(10000, self._periodic_refresh)
+
+    def _mode_changed(self, _event=None) -> None:
+        if self.mode_var.get() == "HTCondor":
+            self.interval_controls.pack(side="left", padx=(0, 16))
+            self.condor_actions.pack(side="left")
+            self.condor_bar.grid()
+            self.slot_frame.grid()
+            self.frame.rowconfigure(3, weight=1)
+            self.refresh()
+        else:
+            self.interval_controls.pack_forget()
+            self.condor_actions.pack_forget()
+            self.condor_bar.grid_remove()
+            self.slot_frame.grid_remove()
+            self.frame.rowconfigure(3, weight=0)
 
     def _workspace_path(self) -> Path:
         if not self.workspace_var.get().strip():
@@ -541,6 +580,7 @@ class CondorGUI:
             self.start_button,
         ):
             widget.configure(state=state)
+        self.mode_selector.configure(state="disabled" if self._workspace_busy() else "readonly")
         for button in self.view_buttons:
             button.configure(
                 state="disabled" if (
@@ -592,7 +632,7 @@ class CondorGUI:
             self.events.put(("clear_error", str(exc)))
 
     def refresh(self) -> None:
-        if self.poll_busy:
+        if self.mode_var.get() != "HTCondor" or self.poll_busy:
             return
         self.poll_busy = True
         threading.Thread(target=self._status_worker, daemon=True).start()
@@ -604,11 +644,13 @@ class CondorGUI:
             self.events.put(("status_error", str(exc)))
 
     def _periodic_refresh(self) -> None:
-        try:
-            seconds = self._integer(self.interval_var.get(), 1, "刷新间隔")
-        except ValueError:
-            seconds = 10
-        self.refresh()
+        seconds = 10
+        if self.mode_var.get() == "HTCondor":
+            try:
+                seconds = self._integer(self.interval_var.get(), 1, "刷新间隔")
+            except ValueError:
+                pass
+            self.refresh()
         self.root.after(seconds * 1000, self._periodic_refresh)
 
     def _update_elapsed_time(self, *, stop: bool = False) -> None:
@@ -627,9 +669,10 @@ class CondorGUI:
             workspace = self._workspace()
             start = self._integer(self.start_var.get(), 0, "起始代数")
             generations = self._integer(self.generations_var.get(), 1, "运行代数")
+            mode = GUI_MODES[self.mode_var.get()]
             command = optimization_command(
                 _console_python(), workspace, start, generations,
-                smoke_test=self.smoke_var.get(),
+                mode=mode, smoke_test=self.smoke_var.get(),
             )
         except ValueError as exc:
             self._error(str(exc))
@@ -644,6 +687,7 @@ class CondorGUI:
         self.progress_phase = "smoke" if self.smoke_var.get() else "generation"
         self.progress_var.set(f"等待第 {start + 1} 代（索引 {start}）")
         self.running = True
+        self.run_mode = mode
         self._update_workspace_controls()
         self.state_var.set("正在启动优化")
         self._log("开始：" + subprocess.list2cmdline(command))
@@ -672,17 +716,19 @@ class CondorGUI:
         self.stopping = True
         self.stop_button.configure(state="disabled")
         self._update_workspace_controls()
-        self.state_var.set("正在停止并执行 condor_rm -all")
+        self.state_var.set(
+            "正在停止并执行 condor_rm -all" if self.run_mode == "distributed" else "正在停止优化"
+        )
         threading.Thread(target=self._stop_worker, args=(self.process,), daemon=True).start()
 
     def _stop_worker(self, process: subprocess.Popen) -> None:
         try:
-            self.events.put(("stopped", stop_optimization(process)))
+            self.events.put(("stopped", stop_optimization(process, mode=self.run_mode)))
         except Exception as exc:
             self.events.put(("stop_error", str(exc)))
 
     def clear_queue(self) -> None:
-        if self.clearing_queue or self.stopping:
+        if self.mode_var.get() != "HTCondor" or self.clearing_queue or self.stopping:
             return
         self.clearing_queue = True
         self._update_workspace_controls()
@@ -979,7 +1025,7 @@ class CondorGUI:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="yadof HTCondor desktop controls")
+    parser = argparse.ArgumentParser(description="yadof desktop optimization controls")
     parser.add_argument("--workspace", type=Path, default=None)
     args = parser.parse_args(argv)
     import tkinter as tk

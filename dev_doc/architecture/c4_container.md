@@ -96,4 +96,5 @@ interpretation, may help select candidates, and never publish predicted rawData.
 - The recorder is the only durable candidate-evidence publisher.
 - History views are read-only consumers unless their command explicitly owns a
   separate user-selected output artifact. The user-launched Condor GUI is a
-  separate operational controller with explicit run, stop, and drain actions.
+  separate operational controller with explicit backend selection, run, stop, and
+  HTCondor drain actions.

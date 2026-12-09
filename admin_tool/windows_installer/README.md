@@ -68,7 +68,7 @@ Then, from the repository root:
 
 ```powershell
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/build_msi.py `
-    --wheel dist/yadof-0.8.1-py3-none-any.whl `
+    --wheel dist/yadof-0.9.0-py3-none-any.whl `
     --work temp/msi-a2094-build `
     --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe
 ```
@@ -97,7 +97,7 @@ Signing requires a publisher certificate and is separate from local construction
 ## Installation and servicing
 
 ```powershell
-msiexec /i yadof-0.8.1-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
+msiexec /i yadof-0.9.0-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
 ```
 
 The MSI owns its installed program files and shortcuts. Repair and uninstall are
@@ -118,7 +118,7 @@ campaign is needed for that acceptance.
 
 ```powershell
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/validate_msi.py `
-    --msi dist/yadof-0.8.1-a2094-win-x64.msi `
+    --msi dist/yadof-0.9.0-a2094-win-x64.msi `
     --work temp/msi-qa
 ```
 
