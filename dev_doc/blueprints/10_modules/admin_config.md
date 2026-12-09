@@ -17,9 +17,11 @@ CCB is cleared. Runtime eviction owns PREEMPT, STARTD.PREEMPT and retirement pol
 plan, validates it using native parsers, snapshots file/lifecycle state, applies
 atomically per file, and rolls back on failure. Dynamic includes are rejected.
 LOCAL_CONFIG_FILE uses existing Windows short directory paths when needed because
-its parser splits on whitespace. Old loaded YADOF_* metadata and attribute
-references are removed, retaining unrelated native settings. Staging, backups and
-JSON live below ACL-restricted ProgramData/Yadof.
+its parser splits on whitespace. Legacy cleanup reads backslash continuations with
+their assignments, removes loaded YADOF_* metadata and attribute list entries, and
+keeps native job wrapper paths. A remaining macro dependency reports the source
+file, line, and referenced name before files are applied. Staging, backups and JSON
+live below ACL-restricted ProgramData/Yadof.
 
 The PowerShell helper manages only the local condor service and Yadof-frpc startup
 task, and prepares execute-directory ACLs for slot accounts. The task runs as

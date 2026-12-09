@@ -12,6 +12,9 @@ import socket
 DATA = Path(os.environ.get("PROGRAMDATA", str(Path.home()))) / "Yadof"
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 ASSIGNMENT = re.compile(r"^\s*([A-Za-z_][\w.]*)\s*=", re.I)
+LEGACY_REFERENCE = re.compile(r"(?<![\w/\\])(YADOF_\w+)(?![\w/\\])", re.I)
+LEGACY_MACRO = re.compile(r"\$\(((?:\w+\.)*YADOF_\w+)(?=[:)])", re.I)
+MACRO_FUNCTION = re.compile(r"\$[A-Za-z_]\w*\(")
 
 
 @dataclass
@@ -232,25 +235,53 @@ def condor_values(cfg: Settings, *, detached=False) -> dict[str, str]:
     return values
 
 
-def clean_config(text: str, replace=()) -> str:
+def _config_statements(text: str):
+    physical_lines = iter(enumerate(text.splitlines(), 1))
+    for number, line in physical_lines:
+        lines = [line]
+        if not line.lstrip().startswith("#"):
+            while line.rstrip().endswith("\\"):
+                following = next(physical_lines, None)
+                if following is None:
+                    break
+                _, line = following
+                lines.append(line)
+        yield number, lines
+
+
+def clean_config(text: str, replace=(), *, source: str | Path | None = None) -> str:
     """Remove old GUI metadata and replace native assignments, including continuations."""
-    result, skip = [], False
+    result = []
     replace = {key.upper() for key in replace}
-    for line in text.splitlines():
-        if skip:
-            skip = line.rstrip().endswith("\\")
+    for number, lines in _config_statements(text):
+        first = lines[0]
+        if first.lstrip().startswith("#"):
+            result.append(first)
             continue
+        line = first.rstrip().removesuffix("\\") + "".join(
+            part.strip().removesuffix("\\")
+            for part in lines[1:] if not part.lstrip().startswith("#")
+        )
         match = ASSIGNMENT.match(line)
         key = match[1].upper() if match else ""
         if "YADOF_" in key or key in replace or re.match(r"\s*use\s+POLICY\s*:\s*Preempt_if_Runtime_Exceeds", line, re.I):
-            skip = line.rstrip().endswith("\\")
             continue
         if key in {"STARTD_ATTRS", "MASTER_ATTRS", "SCHEDD_ATTRS"}:
             prefix, value = line.split("=", 1)
-            line = prefix + "= " + ", ".join(x for x in re.split(r"[,\s]+", value.strip()) if x and "YADOF_" not in x.upper())
-        elif not line.lstrip().startswith("#") and re.search(r"(?<![\w/\\])YADOF_\w+(?![\w/\\])", line, re.I):
-            raise ValueError("旧配置仍引用 YADOF_*；请先移除该自定义表达式")
-        result.append(line)
+            attrs = [x for x in re.split(r"[,\s]+", value.strip()) if x and "YADOF_" not in x.upper()]
+            result.append(prefix + "= " + ", ".join(attrs))
+            result.extend(part for part in lines[1:] if part.lstrip().startswith("#"))
+            continue
+        pattern = LEGACY_REFERENCE
+        if key.rsplit(".", 1)[-1] == "USER_JOB_WRAPPER" and not MACRO_FUNCTION.search(line):
+            # Literal wrapper paths may contain YADOF_. Macro functions can take bare macro names.
+            pattern = LEGACY_MACRO
+        reference = pattern.search(line)
+        if reference:
+            location = f"{source}:{number}" if source is not None else f"第 {number} 行"
+            setting = f"（{key}）" if key else ""
+            raise ValueError(f"{location}{setting}仍引用旧配置项 {reference[1]}。请更新该配置项后重试。")
+        result.extend(lines)
     return "\n".join(result).rstrip() + "\n"
 
 

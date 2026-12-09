@@ -94,6 +94,22 @@ def test_metadata_cleanup_preserves_yadof_checkout_paths():
         clean_config('START = $(YADOF_EXECUTE_READY)\n')
 
 
+@pytest.mark.parametrize("key", ["USER_JOB_WRAPPER", "STARTER.USER_JOB_WRAPPER"])
+def test_metadata_cleanup_preserves_job_wrapper_paths(key):
+    text = f"{key} = \\\n    $(LOCAL_DIR)/Tools/local yadof_job.exe\n"
+    assert clean_config(text) == text
+
+
+@pytest.mark.parametrize("expression", [
+    "$(starter.yadof_\\\n    execute_dir:D:/fallback)",
+    "$Fp(YADOF_EXECUTE_DIR)",
+])
+def test_metadata_cleanup_rejects_legacy_macro_in_job_wrapper(expression):
+    text = f"STARTER.USER_JOB_WRAPPER = {expression}/yadof_job.exe\n"
+    with pytest.raises(ValueError, match=r"(?i)condor_config\.local:1.*yadof_execute_dir"):
+        clean_config(text, source="condor_config.local")
+
+
 def test_real_condor_parser_and_frpc(tmp_path):
     import shutil
     condor = shutil.which("condor_config_val")
@@ -103,13 +119,27 @@ def test_real_condor_parser_and_frpc(tmp_path):
     root = tmp_path / "condor_config"
     local = tmp_path / "condor_config.local"
     root.write_text(f'RELEASE_DIR = D:/condor\nLOCAL_DIR = {tmp_path.as_posix()}\nLOCAL_CONFIG_FILE = {config_path(local)}\n', encoding="utf-8")
-    local.write_text('YADOF_POOL_ROLE = Worker\nSTARTER_NUM_THREADS_ENV_VARS = OMP_NUM_THREADS\n', encoding="utf-8")
+    wrapper = "D:/Tools/local yadof_job.exe"
+    local.write_text(
+        "YADOF_POOL_ROLE = Worker\n"
+        "STARTD_ATTRS = CustomAttribute, \\\n"
+        "    YADOF_EXECUTE_READY\n"
+        "STARTER_NUM_THREADS_ENV_VARS = OMP_NUM_THREADS\n"
+        f"USER_JOB_WRAPPER = {wrapper}\n"
+        f"STARTER.USER_JOB_WRAPPER = {wrapper}\n",
+        encoding="utf-8",
+    )
     cfg = sample(root_config=str(root), frpc_exe=str(frpc))
     stage = tmp_path / "stage"
     stage.mkdir()
-    changes, _ = Backend().plan(cfg, stage)
-    assert "YADOF_" not in changes[local.resolve()]
-    assert "OMP_NUM_THREADS" in changes[local.resolve()]
+    backend = Backend()
+    changes, _ = backend.plan(cfg, stage)
+    cleaned = changes[local.resolve()]
+    assert "YADOF_" not in cleaned
+    assert "STARTD_ATTRS = CustomAttribute\n" in cleaned
+    assert "OMP_NUM_THREADS" in cleaned
+    for key in ("USER_JOB_WRAPPER", "STARTER.USER_JOB_WRAPPER"):
+        assert backend.run([condor, key], env=backend.env(stage / "condor_config")) == wrapper
     assert "sample-only" not in changes[root.resolve()]
 
 
