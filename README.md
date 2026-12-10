@@ -57,7 +57,7 @@ outputs pass through the current task's cost function.
 
 ## Try the starter task
 
-On Windows x64, download the MSI from the [0.9.0 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.0).
+On Windows x64, download the MSI from the [0.9.1 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.1).
 It installs the GUI, CLI and private Python dependencies; HTCondor, frp and solver
 packages are provisioned separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
