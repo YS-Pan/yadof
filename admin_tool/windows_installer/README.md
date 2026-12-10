@@ -24,6 +24,13 @@ administrator `admin_config.pyw` using the private runtime. Administrator code i
 staged outside site-packages and is not added to the pip wheel. Opening it requests
 UAC; installing the MSI does not configure HTCondor or FRP.
 
+The administrator GUI's **Python 与权限** tab detects this installation's private
+Python, inspects interpreter and task dependency versions, and applies native
+Windows Python-script handling plus slot-account directory permissions.
+The Python controls can be applied independently of the LAN/FRP form.
+The required implementation is staged with the MSI's administrator sources.
+See the [cluster configuration guide](../cluster_config/README.md).
+
 When the original audited build prefix is unavailable, `--installed-source PATH
 --source-manifest FILE` reconstructs the previous private runtime from an existing
 installation. Every copied file must match the published release file manifest;
@@ -68,7 +75,7 @@ Then, from the repository root:
 
 ```powershell
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/build_msi.py `
-    --wheel dist/yadof-0.9.0-py3-none-any.whl `
+    --wheel dist/yadof-0.9.1-py3-none-any.whl `
     --work temp/msi-a2094-build `
     --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe
 ```
@@ -97,7 +104,7 @@ Signing requires a publisher certificate and is separate from local construction
 ## Installation and servicing
 
 ```powershell
-msiexec /i yadof-0.9.0-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
+msiexec /i yadof-0.9.1-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
 ```
 
 The MSI owns its installed program files and shortcuts. Repair and uninstall are
@@ -118,7 +125,7 @@ campaign is needed for that acceptance.
 
 ```powershell
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/validate_msi.py `
-    --msi dist/yadof-0.9.0-a2094-win-x64.msi `
+    --msi dist/yadof-0.9.1-a2094-win-x64.msi `
     --work temp/msi-qa
 ```
 

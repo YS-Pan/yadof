@@ -267,6 +267,12 @@ then the complete suite. Real simulator/HTCondor smoke is an integration step, n
 part of generic pytest; whether an agent may start it autonomously follows the user
 documentation's concrete cost/risk policy.
 
+Administrator Python-binding tests live with the cluster tool. They use temporary
+registry keys, staged native configurations, competing apply processes and injected
+lifecycle failures. Installer acceptance verifies all four administrator tabs,
+the installation-relative interpreter default and its native binding plan from the
+installed payload.
+
 For benchmark-runner changes, run its focused unit suite with a fresh absolute
 `--basetemp` and disabled pytest cache, then use an external temporary study to
 exercise the no-write `plan` from the repository root. Do not launch a measured

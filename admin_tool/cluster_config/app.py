@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import fields
+from dataclasses import fields, replace
 from datetime import datetime
 import json
 import os
@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 
-from .model import DATA, Proxy, Settings, Visitor, read_frpc
+from .model import DATA, Proxy, Settings, Visitor, default_python, read_frpc
 from .runtime import Backend, adapters
 
 
@@ -49,10 +49,11 @@ class AdminApp:
         ttk.Label(shell, text="保存会重启本机服务；请在维护时应用。连接方式由上方选项决定。", foreground="#666666").pack(anchor="w", pady=(6, 4))
         self.tabs = ttk.Notebook(shell)
         self.tabs.pack(fill="x", pady=(0, 8))
-        local, lan, frp = (ttk.Frame(self.tabs, padding=10) for _ in range(3))
-        for frame, name in ((local, "本机资源"), (lan, "局域网设置"), (frp, "FRP设置")):
+        local, python, lan, frp = (ttk.Frame(self.tabs, padding=10) for _ in range(4))
+        for frame, name in ((local, "本机资源"), (python, "Python 与权限"), (lan, "局域网设置"), (frp, "FRP设置")):
             self.tabs.add(frame, text=name)
         self.build_local(local)
+        self.build_python(python)
         self.build_lan(lan)
         self.build_frp(frp)
         # Keep tabs equally sized by Notebook; fit FRP's editor into the tab area.
@@ -140,6 +141,56 @@ class AdminApp:
         self.entry(frame, "Manager 监听端口", "manager_port", 2)
         ttk.Label(frame, text="manager 角色使用本机选定网卡和上方监听端口；其他角色使用此 Manager 地址。\n沿用本机现有 HTCondor 认证和授权策略。", foreground="#666666").grid(row=3, column=0, columnspan=3, sticky="w", pady=8)
         self.refresh_adapters()
+
+    def build_python(self, frame):
+        ttk = self.ttk
+        self.entry(frame, "作业 Python", "python_executable", 0, browse="file")
+        actions = ttk.Frame(frame)
+        actions.grid(row=1, column=1, sticky="w", pady=4)
+        ttk.Button(actions, text="使用安装自带的 Python",
+                   command=lambda: self.var("python_executable").set(default_python())).pack(side="left")
+        self.python_check_button = ttk.Button(actions, text="检查解释器", command=self.check_python)
+        self.python_check_button.pack(side="left", padx=8)
+        self.python_status = self.tk.StringVar(value="尚未检查")
+        ttk.Label(frame, textvariable=self.python_status, wraplength=900).grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=6)
+        self.entry(frame, "默认临时目录", "python_temp_dir", 3, browse="directory")
+        permissions = ttk.LabelFrame(frame, text="保存时配置本机 Users 组的作业权限", padding=10)
+        permissions.grid(row=4, column=0, columnspan=3, sticky="ew", pady=10)
+        for row, (directory, rights) in enumerate((
+            ("Python 环境", "读取、执行，子目录和文件继承"),
+            ("上级目录", "穿越目录"),
+            ("EXECUTE 和临时目录", "创建、写入、修改和删除文件"),
+        )):
+            ttk.Label(permissions, text=directory).grid(row=row, column=0, sticky="w", padx=(0, 30), pady=3)
+            ttk.Label(permissions, text=rights).grid(row=row, column=1, sticky="w", pady=3)
+        ttk.Label(frame, text="Users 组包含 HTCondor 的 condor-slot 作业账号。启用本机执行资源后，保存时应用 Python 绑定和权限。\n"
+                  "任务显式指定的 TEMP / TMP 优先于默认临时目录。", foreground="#666666", wraplength=1000).grid(
+            row=5, column=0, columnspan=3, sticky="w", pady=6)
+        self.python_apply_button = ttk.Button(frame, text="应用 Python 与权限（重启 HTCondor）", command=self.apply_python)
+        self.python_apply_button.grid(row=6, column=0, columnspan=3, sticky="w", pady=8)
+
+    def check_python(self):
+        if self.busy:
+            return
+        executable = self.var("python_executable").get()
+        self.python_check_button.configure(state="disabled")
+        self.python_status.set("正在检查 Python…")
+        self.worker("python", lambda: self.backend.inspect_python(executable))
+
+    def apply_python(self):
+        from tkinter import messagebox
+        if self.busy:
+            return
+        cfg = replace(self.cfg, root_config=self.var("root_config").get(),
+                      python_executable=self.var("python_executable").get(),
+                      python_temp_dir=self.var("python_temp_dir").get())
+        try:
+            cfg.validate_python()
+        except Exception as error:
+            messagebox.showerror("Python 设置无效", str(error), parent=self.root)
+            return
+        self.apply(cfg, python_only=True)
 
     def build_frp(self, frame):
         ttk = self.ttk
@@ -316,13 +367,15 @@ class AdminApp:
             # Use the last applied state, independent of unfinished form edits.
             self.apply(self.cfg, detached=True)
 
-    def apply(self, cfg, detached=False):
+    def apply(self, cfg, detached=False, python_only=False):
         self.busy = True
         self.save_button.configure(state="disabled")
         self.leave_button.configure(state="disabled")
+        self.python_check_button.configure(state="disabled")
+        self.python_apply_button.configure(state="disabled")
         self.status.set("正在校验、备份并应用配置…")
         def run():
-            result = self.backend.apply(cfg, detached=detached)
+            result = self.backend.apply(cfg, detached=detached, python_only=python_only)
             return cfg, result
         self.worker("apply", run)
 
@@ -341,7 +394,14 @@ class AdminApp:
                 self.busy = False
                 self.save_button.configure(state="normal")
                 self.leave_button.configure(state="normal")
+                self.python_check_button.configure(state="normal")
+                self.python_apply_button.configure(state="normal")
+            if kind == "python":
+                self.python_check_button.configure(state="normal")
             if error:
+                if kind == "python":
+                    self.python_status.set(error)
+                    continue
                 self.status.set(error)
                 if kind == "apply":
                     messagebox.showerror("应用失败", error, parent=self.root)
@@ -351,6 +411,10 @@ class AdminApp:
                 self.set_settings(value)
                 self.status.set("已读取本机配置；选择设置后点击保存并应用。")
                 self.refresh()
+            elif kind == "python":
+                self.python_status.set(
+                    f"Python {value['version']}    Yadof {value['yadof'] or '未安装'}    "
+                    f"PyAEDT {value['pyaedt'] or '未安装'}")
             elif kind == "apply":
                 self.cfg, result = value
                 self.status.set(result)

@@ -86,7 +86,16 @@ from admin_tool.cluster_config.app import AdminApp
 root = tk.Tk(); root.withdraw()
 admin = AdminApp(root, poll=False)
 root.update()
-assert len(admin.tabs.tabs()) == 3
+assert len(admin.tabs.tabs()) == 4
+assert admin.tabs.tab(admin.tabs.tabs()[1], 'text') == 'Python 与权限'
+assert pathlib.Path(admin.var('python_executable').get()) == prefix / 'Scripts/python.exe'
+from admin_tool.cluster_config.runtime import Backend
+python_info = Backend().inspect_python(admin.var('python_executable').get())
+assert pathlib.Path(python_info['prefix']) == prefix
+from admin_tool.cluster_config.python_runtime import registry_plan, permission_targets
+binding = registry_plan(python_info['executable'])
+assert binding['changes'][-1]['value'] == '"' + str(prefix / 'Scripts/python.exe') + '" -B -u "%1" %*'
+assert permission_targets(python_info, str(pathlib.Path(sys.argv[1])/'execute'), str(pathlib.Path(sys.argv[1])/'tmp'))
 assert 'Machine' not in admin.status_table['columns']
 root.destroy()
 import yadof

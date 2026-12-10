@@ -10,7 +10,7 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.0** ·
+**Source version 0.9.1** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
@@ -20,6 +20,8 @@ Python **3.10+** ·
 Version 0.9.0 lets the desktop GUI run local and fast evaluations directly, while
 keeping HTCondor controls available when that mode is selected. The desktop tools
 and offline Windows MSI retain their installed entry points.
+Source 0.9.1 adds a Python and permissions tab to the installed administrator GUI
+for configuring each execute node's interpreter and scratch access.
 Upgrades from before 0.6 still require the [fast-workspace migration guide](user_doc/migration_0_6.md).
 
 ## Why yadof?
@@ -65,7 +67,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.0-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.9.1-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 

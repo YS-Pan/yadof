@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sys
 
 DATA = Path(os.environ.get("PROGRAMDATA", str(Path.home()))) / "Yadof"
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -15,6 +16,13 @@ ASSIGNMENT = re.compile(r"^\s*([A-Za-z_][\w.]*)\s*=", re.I)
 LEGACY_REFERENCE = re.compile(r"(?<![\w/\\])(YADOF_\w+)(?![\w/\\])", re.I)
 LEGACY_MACRO = re.compile(r"\$\(((?:\w+\.)*YADOF_\w+)(?=[:)])", re.I)
 MACRO_FUNCTION = re.compile(r"\$[A-Za-z_]\w*\(")
+
+
+def default_python() -> str:
+    installed = Path(__file__).resolve().parents[2] / "yadof_env" / "Scripts" / "python.exe"
+    if installed.is_file():
+        return str(installed)
+    return str(Path(sys.executable).with_name("python.exe") if os.name == "nt" else Path(sys.executable))
 
 
 @dataclass
@@ -43,6 +51,8 @@ class Settings:
     memory_mb: int = 1024
     disk_mb: int = 4096
     execute_dir: str = "D:/condor/execute"
+    python_executable: str = field(default_factory=default_python)
+    python_temp_dir: str = str(DATA.parent / "YadofJobs" / "tmp")
     timeout_enabled: bool = False
     timeout_seconds: int = 3600
     mode: str = "lan"
@@ -111,6 +121,8 @@ class Settings:
             if execute.resolve() == config_dir or any(execute.resolve().is_relative_to(config_dir / name)
                     for name in ("tokens.d", "passwords.d", "log", "spool", "bin", "sbin")):
                 raise ValueError("执行目录不能覆盖 HTCondor 配置、凭据、日志或程序目录")
+        if self.execute:
+            self.validate_python(check_files=check_files)
         if self.mode == "lan":
             try:
                 address = ipaddress.ip_address(self.interface)
@@ -157,6 +169,30 @@ class Settings:
             raise ValueError("请选择指向 Manager 的 visitor")
         if check_files and not Path(self.frpc_exe).is_file():
             raise ValueError("请选择 frpc.exe")
+
+    def validate_python(self, *, check_files=True):
+        for value, label in ((self.python_executable, "Python 程序"), (self.python_temp_dir, "Python 临时目录")):
+            if not value or not Path(value).is_absolute() or any(c in value for c in '\r\n\0$"'):
+                raise ValueError(f"{label}必须为绝对路径，且不能包含换行、引号或 $ 宏")
+        if check_files and not Path(self.python_executable).is_file():
+            raise ValueError("请选择有效的 Python 程序")
+        temporary = Path(self.python_temp_dir)
+        if temporary == Path(temporary.anchor) or (temporary.exists() and not temporary.is_dir()):
+            raise ValueError("Python 临时目录必须是非根文件夹")
+        if any(path.is_symlink() or (path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
+               for path in (temporary, *temporary.parents)):
+            raise ValueError("Python 临时目录不能穿过符号链接或联接点")
+        if os.name == "nt":
+            import ctypes
+            if ctypes.windll.kernel32.GetDriveTypeW(temporary.anchor) != 3:
+                raise ValueError("Python 临时目录必须位于本地固定磁盘")
+            protected = [Path(os.environ[key]).resolve() for key in ("WINDIR", "ProgramFiles") if key in os.environ]
+            protected.append(DATA.resolve())
+            if not temporary.resolve().is_relative_to(Path(self.execute_dir).resolve()):
+                protected.append(Path(self.root_config).resolve().parent)
+            if any(temporary.resolve() == path or path.is_relative_to(temporary.resolve()) or
+                   temporary.resolve().is_relative_to(path) for path in protected):
+                raise ValueError("Python 临时目录必须与系统、程序、HTCondor 配置和凭据目录分开")
 
 
 def frpc_text(cfg: Settings) -> str:
@@ -232,6 +268,9 @@ def condor_values(cfg: Settings, *, detached=False) -> dict[str, str]:
                    "WANT_SUSPEND": "False", "STARTD.WANT_SUSPEND": "False",
                    "MAXJOBRETIREMENTTIME": "0" if active else "2147483647",
                    "SUSPEND": "False", "STARTD.SUSPEND": "False"})
+    if cfg.execute and not detached:
+        values["STARTER.ALLOW_SCRIPTS_TO_RUN_AS_EXECUTABLES"] = "True"
+        values["STARTER.OPEN_VERB_FOR_PY_FILES"] = "Yadof"
     return values
 
 
@@ -249,7 +288,8 @@ def _config_statements(text: str):
         yield number, lines
 
 
-def clean_config(text: str, replace=(), *, source: str | Path | None = None) -> str:
+def clean_config(text: str, replace=(), *, source: str | Path | None = None, python_binding=False,
+                 legacy_metadata=True) -> str:
     """Remove old GUI metadata and replace native assignments, including continuations."""
     result = []
     replace = {key.upper() for key in replace}
@@ -264,7 +304,14 @@ def clean_config(text: str, replace=(), *, source: str | Path | None = None) -> 
         )
         match = ASSIGNMENT.match(line)
         key = match[1].upper() if match else ""
-        if "YADOF_" in key or key in replace or re.match(r"\s*use\s+POLICY\s*:\s*Preempt_if_Runtime_Exceeds", line, re.I):
+        if (python_binding and key.rsplit(".", 1)[-1] == "USER_JOB_WRAPPER" and
+                re.search(r"(?i)(?:^|[/\\])yadof_job\.exe(?:[\s\"']|$)", line.split("=", 1)[1].strip())):
+            continue
+        if key in replace or (legacy_metadata and ("YADOF_" in key or
+                re.match(r"\s*use\s+POLICY\s*:\s*Preempt_if_Runtime_Exceeds", line, re.I))):
+            continue
+        if not legacy_metadata:
+            result.extend(lines)
             continue
         if key in {"STARTD_ATTRS", "MASTER_ATTRS", "SCHEDD_ATTRS"}:
             prefix, value = line.split("=", 1)

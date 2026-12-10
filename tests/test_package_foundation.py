@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import tomllib
@@ -179,6 +180,14 @@ def _verify_external_workspace_commands(wheel_path: Path) -> None:
             system_site_packages=True,
         ).create(environment_dir)
         python_executable, yadof_executable = _venv_commands(environment_dir)
+        # Nested venvs inherit the base installation's dependencies. Add the
+        # regular test-environment site after this runtime's own installed wheel.
+        site_query = _run([str(python_executable), "-c",
+                           "import sysconfig; print(sysconfig.get_path('purelib'))"], cwd=external_root)
+        assert site_query.returncode == 0, site_query.stderr
+        runtime_site = Path(site_query.stdout.strip())
+        (runtime_site / "test_dependencies.pth").write_text(
+            sysconfig.get_path("purelib") + "\n", encoding="utf-8")
         install = _run(
             [
                 str(python_executable), "-m", "pip", "install",
@@ -494,7 +503,7 @@ def test_package_metadata_and_source_resources() -> None:
         "botorch>=0.18,<0.19",
     ]
     assert metadata["tool"]["hatch"]["version"]["path"] == "src/yadof/_version.py"
-    assert yadof.__version__ == "0.9.0"
+    assert yadof.__version__ == "0.9.1"
 
     assert read_documentation_entry("dev").startswith("# dev_doc README")
     assert read_documentation_entry("user").startswith(

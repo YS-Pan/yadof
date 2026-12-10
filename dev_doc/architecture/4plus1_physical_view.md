@@ -86,6 +86,12 @@ separate. This private runtime does not inherit system or user Python packages.
 Its deployment builder remains under `admin_tool/windows_installer/`, outside
 the framework wheel and runtime imports.
 
+The installed administrator GUI configures the execute-side interpreter through
+native Windows script handling and grants slot accounts access to runtime and
+scratch directories. Each node owns its local interpreter selection. Applying
+that binding records native configuration, registry and existing ACL state for
+recovery.
+
 The wheel contains installed framework code and declared package resources. Package
 resources remain read-only and are never copied wholesale into jobs. Optional
 viewer dependencies and source stay on the user/submit host. Source-checkout-only

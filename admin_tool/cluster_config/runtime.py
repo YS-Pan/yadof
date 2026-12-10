@@ -1,7 +1,8 @@
 """Native validation, transactional file updates and Windows service lifecycle."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from datetime import datetime
 import hashlib
 import json
@@ -16,6 +17,7 @@ import time
 import uuid
 
 from .model import DATA, Settings, clean_config, condor_values, frpc_text, read_frpc, status_rows
+from .python_runtime import apply_registry, check_registry, inspect_python, job_environment, permission_targets, registry_plan, restore_registry
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -52,7 +54,9 @@ def lifecycle(action, *, plan=None, target=None):
         args += ["-PlanPath", plan]
     if target:
         args += ["-TargetPath", target]
-    return command(args, timeout=120)
+    environment = dict(os.environ)
+    environment.pop("PSMODULEPATH", None)
+    return command(args, timeout=120, env=environment)
 
 
 def atomic_write(path: Path, content: str):
@@ -65,12 +69,34 @@ def atomic_write(path: Path, content: str):
         temporary.unlink(missing_ok=True)
 
 
+@contextmanager
+def configuration_lock(path: Path):
+    import msvcrt
+    with path.open("a+b") as stream:
+        if stream.tell() == 0:
+            stream.write(b"\0")
+            stream.flush()
+        stream.seek(0)
+        try:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise RuntimeError("另一配置窗口正在应用设置，请等待完成后重试") from error
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 class Backend:
     def __init__(self, state_path: Path = DATA / "admin_config.json", *, run=command, control=lifecycle):
         self.state_path, self.run, self.control = state_path, run, control
 
     def env(self, root):
         return {**os.environ, "CONDOR_CONFIG": str(root)}
+
+    def inspect_python(self, executable):
+        return inspect_python(executable, self.run)
 
     def sources(self, root=None):
         text = self.run(["condor_config_val", "-config"], env=self.env(root) if root else None)
@@ -145,7 +171,7 @@ class Backend:
             rows, error = [], str(exc)
         return rows, addresses, error
 
-    def plan(self, cfg, work: Path, *, detached=False):
+    def plan(self, cfg, work: Path, *, detached=False, python_only=False):
         sources = self.sources(cfg.root_config)
         root = Path(cfg.root_config).resolve()
         if sources[0] != root:
@@ -156,12 +182,33 @@ class Backend:
             if re.search(r"^\s*(include\s*:|LOCAL_CONFIG_FILE\s*=.*\|)", text, re.M | re.I):
                 raise ValueError("配置含动态 include；请先整理为普通本地配置文件")
         local = root.with_name("condor_config.local")
-        values = condor_values(cfg, detached=detached)
+        values = {} if python_only else condor_values(cfg, detached=detached)
+        python_binding = python_only or (cfg.execute and not detached)
+        if python_binding:
+            values.update({"STARTER.ALLOW_SCRIPTS_TO_RUN_AS_EXECUTABLES": "True",
+                           "STARTER.OPEN_VERB_FOR_PY_FILES": "Yadof"})
+            info = self.inspect_python(cfg.python_executable)
+            try:
+                previous = self.run(["condor_config_val", "-raw", "-subsystem", "STARTER", "STARTER_JOB_ENVIRONMENT"],
+                                    env=self.env(root))
+            except RuntimeError as error:
+                if "Not defined" not in str(error):
+                    raise
+                previous = ""
+            values["STARTER.STARTER_JOB_ENVIRONMENT"] = job_environment(previous, cfg.python_temp_dir)
+            python_plan = {
+                "registry": registry_plan(info["executable"]),
+                "acl_targets": permission_targets(info, cfg.execute_dir, cfg.python_temp_dir),
+            }
+            (work / "python-plan.json").write_text(json.dumps(python_plan), encoding="utf-8")
         replace = {"LOCAL_CONFIG_FILE", "LOCAL_CONFIG_DIR", *values}
-        root_text = clean_config(texts[root], replace, source=root)
+        root_text = clean_config(texts[root], replace, source=root, python_binding=python_binding,
+                                 legacy_metadata=not python_only)
         local_native = config_path(local)
         root_text += f"\nLOCAL_CONFIG_FILE = {local_native}\nLOCAL_CONFIG_DIR =\n"
-        local_text = "\n".join(clean_config(texts[path], replace, source=path) for path in sources if path != root)
+        local_text = "\n".join(clean_config(texts[path], replace, source=path, python_binding=python_binding,
+                                            legacy_metadata=not python_only)
+                               for path in sources if path != root)
         local_text += "\n# HTCondor native settings managed by admin_config.pyw\n"
         local_text += "\n".join(f"{k} = {v}" for k, v in values.items()) + "\n"
         stage_local, stage_root = work / "condor_config.local", work / "condor_config"
@@ -169,20 +216,31 @@ class Backend:
         stage_root.write_text(root_text.replace(f"LOCAL_CONFIG_FILE = {local_native}",
                                                f"LOCAL_CONFIG_FILE = {config_path(stage_local)}"), encoding="utf-8")
         self.run(["condor_config_val", "-dump"], env=self.env(stage_root))
-        for key in ("DAEMON_LIST", "SHARED_PORT_PORT", "COLLECTOR_HOST", "STARTD.PREEMPT", "EXECUTE"):
+        for key in (() if python_only else ("DAEMON_LIST", "SHARED_PORT_PORT", "COLLECTOR_HOST", "STARTD.PREEMPT", "EXECUTE")):
             actual = self.run(["condor_config_val", key], env=self.env(stage_root))
             if actual != values[key]:
                 raise ValueError(f"HTCondor 校验失败：{key} 被其他配置覆盖")
+        if python_binding:
+            actual = self.run(["condor_config_val", "-subsystem", "STARTER", "OPEN_VERB_FOR_PY_FILES"],
+                              env=self.env(stage_root))
+            if actual != "Yadof":
+                raise ValueError("HTCondor Python 启动设置被其他配置覆盖")
         changes = {root: root_text, local: local_text}
-        if cfg.mode == "frp" and not detached:
+        if cfg.mode == "frp" and not detached and not python_only:
             staged = work / "frpc.toml"
             staged.write_text(frpc_text(cfg), encoding="utf-8")
             self.run([cfg.frpc_exe, "verify", "-c", staged], timeout=15)
             changes[Path(cfg.frpc_config).resolve()] = staged.read_text(encoding="utf-8")
         return changes, texts
 
-    def apply(self, cfg, *, detached=False):
-        if not detached:
+    def apply(self, cfg, *, detached=False, python_only=False):
+        if python_only:
+            if not Path(cfg.root_config).is_file():
+                raise ValueError("请选择有效的 HTCondor 根配置")
+            execute = self.run(["condor_config_val", "EXECUTE"], env=self.env(cfg.root_config))
+            cfg = replace(cfg, execute_dir=execute)
+            cfg.validate_python()
+        elif not detached:
             cfg.validate()
             if cfg.execute:
                 self.check_resources(cfg)
@@ -193,9 +251,9 @@ class Backend:
         self.control("Protect", target=data)
         backup = data / "backups" / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
         backup.mkdir(parents=True)
-        with tempfile.TemporaryDirectory(prefix="stage-", dir=data) as temporary:
+        with configuration_lock(data / "apply.lock"), tempfile.TemporaryDirectory(prefix="stage-", dir=data) as temporary:
             work = Path(temporary)
-            changes, sources = self.plan(cfg, work, detached=detached)
+            changes, sources = self.plan(cfg, work, detached=detached, python_only=python_only)
             # Keep a file-level snapshot, including previously absent destinations.
             original = {p: p.read_bytes() if p.exists() else None for p in {*sources, *changes, self.state_path}}
             for i, (path, content) in enumerate(original.items()):
@@ -203,17 +261,32 @@ class Backend:
                     (backup / f"file-{i}.bak").write_bytes(content)
             (backup / "files.json").write_text(json.dumps({str(p): f"file-{i}.bak" if content is not None else None
                 for i, (p, content) in enumerate(original.items())}, indent=2), encoding="utf-8")
-            snapshot = json.loads(self.control("Snapshot"))
+            python_file = work / "python-plan.json"
+            python_plan = json.loads(python_file.read_text(encoding="utf-8")) if python_file.exists() else None
+            action = work / "action.json"
+            action_state = {"detached": detached, "mode": cfg.mode, "frpc_exe": cfg.frpc_exe,
+                            "frpc_config": cfg.frpc_config,
+                            "python_only": python_only, "root_config": cfg.root_config,
+                            "acl_targets": python_plan["acl_targets"] if python_plan else []}
+            action.write_text(json.dumps(action_state), encoding="utf-8")
+            snapshot = json.loads(self.control("Snapshot", plan=action))
             restore = backup / "services.json"
             restore.write_text(json.dumps(snapshot), encoding="utf-8")
-            action = work / "action.json"
-            action.write_text(json.dumps({"detached": detached, "mode": cfg.mode, "frpc_exe": cfg.frpc_exe,
-                                         "frpc_config": cfg.frpc_config}), encoding="utf-8")
+            if python_plan:
+                (backup / "python-registry.json").write_text(json.dumps(python_plan["registry"]), encoding="utf-8")
+                check_registry(python_plan["registry"])
+            action_state["python_acl"] = snapshot.get("python_acl", [])
+            action.write_text(json.dumps(action_state), encoding="utf-8")
             if any((p.read_bytes() if p.exists() else None) != content for p, content in original.items()):
                 raise RuntimeError("校验期间配置已被其他程序修改，请重试")
+            registry_touched = False
             try:
-                self.control("Stop")
-                if cfg.execute and not detached:
+                self.control("StopPython" if python_only else "Stop")
+                if python_plan:
+                    registry_touched = True
+                    apply_registry(python_plan["registry"])
+                    self.control("PythonAcl", plan=action)
+                elif cfg.execute and not detached:
                     Path(cfg.execute_dir).mkdir(parents=True, exist_ok=True)
                     self.control("ExecuteAcl", target=cfg.execute_dir)
                 for path, content in changes.items():
@@ -223,18 +296,23 @@ class Backend:
                         if path.parent.resolve() != data.resolve():
                             raise ValueError(f"FRP 输出文件必须位于 {data} 内；请使用导入按钮读取其他文件")
                     atomic_write(path, content)
-                self.control("Start", plan=action)
-                if cfg.mode == "frp" and not detached:
+                if python_only:
+                    self.control("StartPython", plan=restore)
+                else:
+                    self.control("Start", plan=action)
+                if cfg.mode == "frp" and not detached and not python_only:
                     for visitor in cfg.visitors:
                         with socket.create_connection(("127.0.0.1", visitor.bindPort), timeout=4):
                             pass
                 state = cfg.state()
-                state["role"] = cfg.role
+                if python_only and self.state_path.is_file():
+                    state = json.loads(self.state_path.read_text(encoding="utf-8-sig"))
+                    state.update({key: getattr(cfg, key) for key in ("root_config", "python_executable", "python_temp_dir")})
                 atomic_write(self.state_path, json.dumps(state, ensure_ascii=False, indent=2))
             except Exception as error:
                 rollback_errors = []
                 try:
-                    self.control("Stop")
+                    self.control("StopPython" if python_only else "Stop")
                 except Exception as exc:
                     rollback_errors.append(str(exc))
                 for path, content in original.items():
@@ -245,13 +323,20 @@ class Backend:
                             path.write_bytes(content)
                     except OSError as exc:
                         rollback_errors.append(str(exc))
+                if registry_touched:
+                    try:
+                        restore_registry(python_plan["registry"])
+                    except Exception as exc:
+                        rollback_errors.append(str(exc))
                 try:
                     self.control("Restore", plan=restore)
                 except Exception as exc:
                     rollback_errors.append(str(exc))
                 suffix = "；回滚未完全成功：" + "；".join(rollback_errors) if rollback_errors else "；原配置和服务状态已恢复"
                 raise RuntimeError(f"应用失败：{error}{suffix}。备份：{backup}") from error
-        return f"{'已退出所有集群并禁用本机 HTCondor' if detached else '设置已保存并重启 HTCondor'}。备份：{backup}"
+        message = "Python 绑定与权限已保存并应用" if python_only else (
+            "已退出所有集群并禁用本机 HTCondor" if detached else "设置已保存并重启 HTCondor")
+        return f"{message}。备份：{backup}"
 
     @staticmethod
     def check_resources(cfg):
