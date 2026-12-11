@@ -29,6 +29,11 @@ copies this stable helper into each prepared job. Do not place your own
 case-variant equivalent in workspace `job_template/`: that filename is reserved and
 job preparation rejects a collision instead of overwriting it.
 
+For distributed jobs, save any additional files requested by
+[`HTCONDOR_RETURN_FILES`](config_and_run.md#files-returned-by-distributed-jobs)
+in the job directory by the end of cleanup. The helper packs them separately
+from rawData. Leave `returned_files.zip` and its temporary file to the helper.
+
 Local jobs consume `rawData/` directly. Distributed jobs run `workflow.py` directly
 and HTCondor returns the helper-created `rawData.zip` instead of the directory. Do
 not import yadof from workflow or assigned parameter code: yadof is intentionally

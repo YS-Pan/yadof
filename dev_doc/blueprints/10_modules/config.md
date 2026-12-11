@@ -25,6 +25,13 @@ name owns its default, primitive validator kind, reload policy, and path policy;
 defaults, legal names, description order, and path handling are derived from that
 schema rather than parallel name lists.
 
+`HTCONDOR_RETURN_FILES` selects additional files for distributed jobs. A single
+string or sequence becomes an immutable tuple of job-relative patterns with
+normalized separators. Reject empty entries, absolute paths, traversal, invalid
+Windows characters and trailing dots/spaces. The generic starter and default
+both use `("*.py",)`. An empty sequence disables extras. Like other distributed
+settings it reloads at the next generation.
+
 Search operators, GPSAF phase counts, and surrogate model/backend parameters are
 not core config. Their only workspace source is explicit keyword-only component
 factories in `submit/optimization.py`. Removed component names fail as unknown

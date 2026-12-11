@@ -23,6 +23,7 @@ from ..job_template import (
 from ..workspace import WorkspaceContext, resolve_workspace
 from ..workspace.manifest import WorkspaceMarkerError, read_workspace_marker
 from .types import JobSpec
+from .worker_files.worker_misc import RETURN_FILES_ZIP
 
 
 RAW_DATA_DIR_NAME = "rawData"
@@ -33,6 +34,8 @@ EXCLUDED_TASK_NAMES = {
     "__pycache__",
     "cost.json",
     "rawData.zip",
+    RETURN_FILES_ZIP,
+    f"{RETURN_FILES_ZIP}.tmp",
     "metadata.json",
     "metaData.json",
     "individual_metadata.json",

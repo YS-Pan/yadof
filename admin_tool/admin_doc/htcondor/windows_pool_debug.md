@@ -11,16 +11,16 @@ transfer_executable = True
 getenv = False
 load_profile = True
 run_as_owner = False
-preserve_relative_paths = True
-transfer_output_files = rawData.zip,individual_metadata.json,batch.log,workflow.py,evaluation.py,parameters_constraints.py
+transfer_output_files = rawData.zip,individual_metadata.json,batch.log,returned_files.zip
 ```
 
 The payload is a self-contained job-local `workflow.py`. Python itself is not named
 as the HTCondor `executable` in the normal submit file. Yadof is not transferred to
 the worker. The assigned parameter snapshot and `worker_misc.py` are direct job
 files; the workflow returns flat `rawData.zip` rather than `rawData/`.
-The example uses the starter task. For other tasks, check that the output list
-includes all prepared template files, including nested paths and project files.
+The starter task selects `*.py`. A nonempty `HTCONDOR_RETURN_FILES` setting adds
+`YADOF_RETURN_FILES_B64` to the environment and `returned_files.zip` to outputs.
+Collection restores selected files and removes this transport archive.
 
 ## Pool Naming And Network Interface
 
@@ -123,7 +123,10 @@ administrator deployment decision rather than a job-side registry mutation.
 - A successful submit is not enough; verify payload-level identity and outputs.
 - Compare the saved project in the collected job with the individual's assigned
   parameters. Check the output-transfer event or job termination before opening
-  it. A missing or renamed template file on the worker can cause a transfer hold.
+  it. Check that `HTCONDOR_RETURN_FILES` includes the project (for example
+  `*.aedt`) and the workflow saved it before cleanup finished. Unmatched patterns
+  leave the submit copy unchanged. Look for `return_files_error` in job metadata
+  if archive restoration failed.
 - Direct `.py` execution depends on worker-side associations and ACLs.
 - Absolute-interpreter submit files can fail differently across workers and are not
   the current project contract.

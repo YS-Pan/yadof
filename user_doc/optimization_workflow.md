@@ -105,11 +105,11 @@ not receive or import the yadof package.
 `run_workflow()` creates top-level `rawData.zip` on both success and error paths.
 Its members are direct `.npz` basenames, not an enclosing `rawData/` directory.
 Condor returns the zip and the submit host restores it into job-local `rawData/`.
-HTCondor also returns each prepared template file separately, preserving
-subdirectories. Save modified projects at their original paths before the workflow
-exits, including any save performed in the cleanup callback. Each individual's
-job directory receives that worker's final files. The workspace template and
-other individuals' files remain independent.
+Set [`HTCONDOR_RETURN_FILES`](config_and_run.md#files-returned-by-distributed-jobs)
+in `config.py` to return other worker files. The default is `("*.py",)`. To
+include project files, use `("*.py", "*.aedt")`. Save the project by the end of
+the cleanup callback. The worker's final files return to the corresponding job
+directory. The workspace template and other individuals' files remain independent.
 
 List and copy a packaged reference adapter without overwriting user edits:
 

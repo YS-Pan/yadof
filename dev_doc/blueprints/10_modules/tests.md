@@ -61,8 +61,9 @@ for separately authorized real adapter smoke or performance work.
   support, worker-owned lifecycle/execute metadata/flat transport, task/framework
   code-boundary templates, top-level-only AEDT results/lock exclusion, and absence
   of any yadof runtime archive/config in jobs;
-- direct `workflow.py` HTCondor submit shape, per-individual return of saved model
-  and nested template files, transfer completion before collection, Windows
+- direct `workflow.py` HTCondor submit shape, default and disabled file selection,
+  per-individual return of saved models and generated files, Windows wildcard
+  matching, rejection of unsafe archives, transfer completion before collection, Windows
   slot-user values, resource/time policy, matchmaking diagnostics, bounded retries,
   and per-job mocked failures;
 - shared cross-backend resource calibration, local process-tree measurements,

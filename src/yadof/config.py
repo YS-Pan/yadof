@@ -92,6 +92,7 @@ _CORE_SETTING_SPECS: tuple[SettingSpec, ...] = (
     _spec("HTCONDOR_REQUIREMENTS", '(OpSys == "WINDOWS")', "string"),
     _spec("HTCONDOR_ALLOWED_MACHINES", (), "string_sequence"),
     _spec("HTCONDOR_EXCLUDED_MACHINES", (), "string_sequence"),
+    _spec("HTCONDOR_RETURN_FILES", ("*.py",), "return_files"),
     _spec("HTCONDOR_ENVIRONMENT", "USERPROFILE=._home HOME=._home TEMP=._tmp TMP=._tmp", "string"),
     # Optimizer.
     _spec("OPTIMIZE_POPULATION_SIZE", 200, "positive_int"),
@@ -224,12 +225,23 @@ def _validate_value(name: str, value: object) -> object:
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{name} must be a non-empty string")
         return value
-    if kind == "string_sequence":
+    if kind in {"string_sequence", "return_files"}:
+        if kind == "return_files" and isinstance(value, str):
+            value = (value,)
         if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
             raise ConfigError(f"{name} must be a sequence of strings")
         result = tuple(value)
         if not all(isinstance(item, str) and item for item in result):
             raise ConfigError(f"{name} must contain only non-empty strings")
+        if kind == "return_files":
+            result = tuple(item.replace("\\", "/") for item in result)
+            for pattern in result:
+                if any(
+                    not part or part.endswith((" ", ".")) for part in pattern.split("/")
+                ) or any(ord(c) < 32 or c in ':<>"|' for c in pattern):
+                    raise ConfigError(
+                        f"{name} requires job-relative file patterns without traversal, got {pattern!r}"
+                    )
         return result
     if kind == "resource":
         if isinstance(value, bool) or not isinstance(value, (str, int)):

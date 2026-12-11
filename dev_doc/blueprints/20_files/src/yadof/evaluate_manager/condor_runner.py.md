@@ -47,12 +47,13 @@
   `transfer_input_files`; selected task/support inputs are transferred from the job
   folder. No yadof package, wheel, runtime archive, or worker config is transferred.
   The explicit output list contains `rawData.zip`, `individual_metadata.json`,
-  `batch.log`, `workflow.py` and every prepared task input file, including the
-  assigned parameter snapshot. Enumerate nested files from the prepared job
-  before submission and set `preserve_relative_paths = True`. This keeps
-  same-named files in separate directories and excludes newly generated solver
-  scratch, package support and sandbox directories. The original workspace
-  template is never a transfer destination.
+  and `batch.log`. Nonempty `HTCONDOR_RETURN_FILES` adds `returned_files.zip`.
+  Staging checks every member against the same frozen patterns and protected
+  names as the worker. Reject traversal, reserved Windows paths, links,
+  case-insensitive duplicates and non-stored entries. Stream and verify all
+  contents before replacing job-relative files, then remove the extra archive.
+  Collection reports `return_files_error` per individual. Timeout, hold and
+  workflow diagnostics retain priority. The workspace template stays unchanged.
   The worker lifecycle creates an empty `batch.log` after task cleanup
   when the solver did not produce one, keeping the explicit output present on normal
   success and task-error paths. Calculated `request_cpus`,
@@ -62,7 +63,9 @@
 - `environment` is emitted as one quoted HTCondor environment string. Entries must be whitespace-separated inside that quoted string; semicolon-separated entries are not valid for the current submit style.
 
 ## Non-Obvious Techniques
-- `condor_environment_string()` only escapes quotes and rejects newlines. It does not translate semicolon-delimited legacy syntax; config must provide the intended HTCondor syntax directly.
+- `condor_environment_string()` escapes quotes and rejects newlines. For extra
+  files append `YADOF_RETURN_FILES_B64` with URL-safe base64 of the JSON patterns
+  so user filenames cannot inject submit-file syntax.
 - Transfer-list filenames containing spaces are emitted literally. Windows Condor
   treats surrounding double quotes as filename characters; commas/newlines are
   rejected because they cannot be represented safely in the comma-delimited list.

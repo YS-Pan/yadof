@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import ntpath
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
+import shutil
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Callable, Mapping, Sequence
+import zipfile
 
 from ..config import LoadedConfig, load_config
 from ..job_template import RawDataContractError, validate_rawdata_directory
@@ -36,7 +42,6 @@ from .config import (
     htcondor_run_as_owner,
     htcondor_submit_exe,
 )
-from .job_files import PACKAGE_WORKER_FILES
 from .job_result import (
     base_metadata,
     now_text,
@@ -57,6 +62,12 @@ from .resource_retries import (
 )
 from .time_limits import HTCondorTimeLimit, time_limit_for_job
 from .types import JobResult, JobSpec
+from .worker_files.worker_misc import (
+    RETURN_FILES_ENV,
+    RETURN_FILES_ZIP,
+    is_link_or_reparse_point,
+    return_path_selected,
+)
 
 
 _CLUSTER_RE = re.compile(r"submitted to cluster\s+(\d+)", re.IGNORECASE)
@@ -115,6 +126,8 @@ _RUNTIME_ARTIFACTS = {
     RAW_DATA_DIR_NAME,
     RAW_DATA_TRANSFER_ZIP_NAME,
     f"{RAW_DATA_TRANSFER_ZIP_NAME}.tmp",
+    RETURN_FILES_ZIP,
+    f"{RETURN_FILES_ZIP}.tmp",
 }
 _SANDBOX_ENV_DIRS = ("._home", "._appdata", "._localappdata", "._tmp")
 _BATCH_LOG_FILE_NAME = "batch.log"
@@ -634,7 +647,9 @@ def write_condor_submit_file(
     inputs = transfer_input_files(
         job.directory, executable_name=WORKFLOW_SCRIPT_NAME
     )
-    outputs = _transfer_output_files(job.directory, inputs)
+    outputs = [RAW_DATA_TRANSFER_ZIP_NAME, INDIVIDUAL_METADATA_FILE_NAME, _BATCH_LOG_FILE_NAME]
+    if effective.HTCONDOR_RETURN_FILES:
+        outputs.append(RETURN_FILES_ZIP)
     requirements = htcondor_requirements(effective).strip()
     submit_environment = condor_environment_string(effective)
     lines: list[str] = [
@@ -655,7 +670,6 @@ def write_condor_submit_file(
             "should_transfer_files = YES",
             "when_to_transfer_output = ON_EXIT",
             "transfer_executable = True",
-            "preserve_relative_paths = True",
             f"transfer_output_files = {','.join(outputs)}",
         ]
     )
@@ -693,37 +707,6 @@ def transfer_input_files(job_dir: Path, *, executable_name: str) -> tuple[str, .
     return tuple(files)
 
 
-def _transfer_output_files(job_dir: Path, inputs: Sequence[str]) -> tuple[str, ...]:
-    """Return the prepared task files at their original job-relative paths."""
-
-    # The executable travels separately from transfer_input_files. Enumerate
-    # files before execution so new solver scratch under a model directory
-    # cannot become part of the return payload.
-    outputs = [
-        RAW_DATA_TRANSFER_ZIP_NAME,
-        INDIVIDUAL_METADATA_FILE_NAME,
-        _BATCH_LOG_FILE_NAME,
-        WORKFLOW_SCRIPT_NAME,
-    ]
-    for name in inputs:
-        if (
-            name in PACKAGE_WORKER_FILES
-            or name in _SANDBOX_ENV_DIRS
-            or name == _BATCH_LOG_FILE_NAME
-        ):
-            continue
-        path = job_dir / name
-        if path.is_dir():
-            outputs.extend(
-                _quote_submit_atom(child.relative_to(job_dir).as_posix())
-                for child in sorted(path.rglob("*"))
-                if child.is_file()
-            )
-        else:
-            outputs.append(name)
-    return tuple(outputs)
-
-
 def prepare_sandbox_env_dirs(job_dir: Path) -> None:
     for name in _SANDBOX_ENV_DIRS:
         (job_dir / name).mkdir(parents=True, exist_ok=True)
@@ -735,6 +718,8 @@ def clear_stale_runtime_artifacts(job_dir: Path) -> None:
         f"{INDIVIDUAL_METADATA_FILE_NAME}.tmp",
         RAW_DATA_TRANSFER_ZIP_NAME,
         f"{RAW_DATA_TRANSFER_ZIP_NAME}.tmp",
+        RETURN_FILES_ZIP,
+        f"{RETURN_FILES_ZIP}.tmp",
         "cost.json",
     ):
         (job_dir / name).unlink(missing_ok=True)
@@ -742,10 +727,13 @@ def clear_stale_runtime_artifacts(job_dir: Path) -> None:
 
 def condor_environment_string(config: LoadedConfig) -> str:
     environment = htcondor_environment(config).strip()
-    if not environment:
-        return ""
     if any(char in environment for char in "\r\n"):
         raise ValueError("HTCONDOR_ENVIRONMENT must be a single-line HTCondor environment string")
+    if config.HTCONDOR_RETURN_FILES:
+        # Do not let filename whitespace, quotes or macros enter submit syntax.
+        payload = json.dumps(config.HTCONDOR_RETURN_FILES).encode("ascii")
+        encoded = base64.urlsafe_b64encode(payload).decode("ascii")
+        environment = f"{environment} {RETURN_FILES_ENV}={encoded}".strip()
     return environment.replace('"', '""')
 
 
@@ -762,8 +750,7 @@ def terminal_log_reason(job_dir: Path) -> str | None:
     for reason, marker in _TERMINAL_LOG_MARKERS.items():
         if marker in text:
             return reason
-    # The submit host already has template copies. Metadata and rawData can
-    # arrive while HTCondor is still overwriting a large model.
+    # Metadata and rawData can arrive before the selected files finish transferring.
     if _OUTPUT_TRANSFER_FINISHED in text:
         status = str(read_individual_metadata(job_dir).get("status", "")).strip().lower()
         if status in {"done", "error"} and _rawdata_transfer_zip_is_readable(job_dir):
@@ -1027,6 +1014,13 @@ def collect_condor_result(
     )
     timeout_hold = terminal_reason == "held" and _is_timeout_hold(hold_info)
     zip_restore_error = restore_rawdata_transfer_zip(job.directory)
+    return_error = None
+    if (
+        effective.HTCONDOR_RETURN_FILES
+        and not timed_out
+        and terminal_reason in {"terminated", "output_transferred"}
+    ):
+        return_error = restore_return_files(job.directory, effective.HTCONDOR_RETURN_FILES)
     raw_paths = raw_data_paths(job.directory)
     if zip_restore_error is None and raw_paths:
         try:
@@ -1082,8 +1076,8 @@ def collect_condor_result(
             else f"HTCondor reported terminal state: {terminal_reason}"
         )
     elif raw_paths and str(individual_metadata.get("status", "")).lower() != "error":
-        status = "done"
-        error = None
+        status = "error" if return_error else "done"
+        error = return_error
     elif str(individual_metadata.get("status", "")).lower() == "error":
         status = "error"
         error = str(individual_metadata.get("error_message") or "workflow reported error")
@@ -1131,6 +1125,8 @@ def collect_condor_result(
         metadata["error"] = error
     if zip_restore_error is not None:
         metadata["rawdata_transfer_zip_error"] = zip_restore_error
+    if return_error is not None:
+        metadata["return_files_error"] = return_error
     if remove_error is not None:
         metadata["condor_remove_error"] = remove_error
     write_metadata(job.directory, metadata)
@@ -1331,6 +1327,54 @@ def collect_failure_result(
     metadata.update(condor_log_info(job.directory))
     write_metadata(job.directory, metadata)
     return result_from_metadata(job, metadata, raw_paths)
+
+
+def _windows_reserved(name: str) -> bool:
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return any(PureWindowsPath(part).is_reserved() for part in name.split("/"))
+
+
+def restore_return_files(job_dir: Path, patterns: Sequence[str]) -> str | None:
+    """Check the worker's selection and stage complete files before replacing inputs."""
+
+    archive_path = job_dir / RETURN_FILES_ZIP
+    try:
+        if is_link_or_reparse_point(archive_path):
+            raise ValueError("unexpected archive link")
+        with tempfile.TemporaryDirectory(dir=job_dir) as staging:
+            targets: dict[str, tuple[Path, Path]] = {}
+            with zipfile.ZipFile(archive_path) as archive:
+                for member in archive.infolist():
+                    name = member.orig_filename
+                    parts = name.split("/")
+                    if (
+                        name != member.filename
+                        or any(ord(c) < 32 or c in '\\:*?"<>|' for c in name)
+                        or any(not part or part.endswith((" ", ".")) for part in parts)
+                        or _windows_reserved(name)
+                        or stat.S_ISLNK(member.external_attr >> 16)
+                        or member.compress_type != zipfile.ZIP_STORED
+                        or name.casefold() in targets
+                        or not return_path_selected(parts, patterns)
+                    ):
+                        raise ValueError(f"invalid or unrequested return file: {name!r}")
+                    target = job_dir
+                    for part in parts:
+                        target /= part
+                        if is_link_or_reparse_point(target):
+                            raise ValueError(f"linked return path: {name!r}")
+                    staged = Path(staging) / str(len(targets))
+                    with archive.open(member) as source, staged.open("xb") as dest:
+                        shutil.copyfileobj(source, dest)
+                    targets[name.casefold()] = (staged, target)
+            for staged, target in targets.values():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staged, target)
+        archive_path.unlink()
+    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
+        return f"could not restore {RETURN_FILES_ZIP}: {exc}"
+    return None
 
 
 def restore_rawdata_transfer_zip(job_dir: Path) -> str | None:

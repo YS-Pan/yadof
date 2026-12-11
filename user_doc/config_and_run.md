@@ -410,22 +410,39 @@ artifacts, and activate a changed semantic identity at the next command boundary
 A non-surrogate program produces no surrogate
 state; the viewer reports that no compatible active checkpoints exist.
 
-The Windows distributed submit contract runs `workflow.py` directly with
-`transfer_executable=True`, `load_profile=True`, and `run_as_owner=False`. Input
-transfer contains the task/job files and `worker_misc.py`, never a yadof runtime
-package. On workflow exit, HTCondor returns `rawData.zip`, `individual_metadata.json`,
-`batch.log` and every file prepared from `job_template/`, including `workflow.py`,
-the assigned `parameters_constraints.py`, models and nested assets. Each file
-replaces its copy in the individual's job directory at the same relative path.
-The source template stays unchanged. A simulator-created `batch.log` is preserved.
-The worker supplies an empty log when the simulator produced none.
+## Files returned by distributed jobs
 
-For example, open `jobs/<job>/model.aedt` after collection to inspect the project
-saved by that worker. Save changes at the original job-relative path before exit.
-Deleting or renaming a required file can put the job on hold. New solver scratch
-files and results directories are outside the template return list. Allow for
-the transfer time of large models. Only flat `.npz` files travel in `rawData.zip`.
-Missing, nested, or malformed zip contents become per-individual diagnostics.
+Set `HTCONDOR_RETURN_FILES` in the workspace `config.py`. New workspaces include
+the following default. Existing workspaces without the setting use the same value.
+
+```python
+HTCONDOR_RETURN_FILES = ("*.py",)
+```
+
+To inspect each worker's saved project in `jobs/<job>/model.aedt`, use
+`HTCONDOR_RETURN_FILES = ("*.py", "*.aedt")` and have the workflow save the
+project before cleanup finishes. With the default, the submit host retains the
+original model copied from `job_template/`.
+
+- Supply a single pattern, a tuple or a list. Use `()` to disable extra files.
+- Patterns start in the job directory. Windows-style `*` and `?` match within
+  one path component, ignoring case. Use `r"models\*.aedt"` for a subdirectory.
+  A matching directory such as `"reports"` includes all files below it. A broad
+  pattern like `"*"` can return large simulator results.
+- The worker matches saved and newly created files after cleanup. Overlapping
+  patterns return one copy. Missing matches are harmless. Framework files,
+  runtime directories, top-level dot entries, caches and links are excluded.
+  Use relative paths without drive letters or `..`.
+- The submit host checks the separate `returned_files.zip`, restores files at
+  their relative paths in this individual's job, then removes that archive.
+  Unselected inputs stay unchanged. The workspace template is never overwritten.
+
+On Windows HTCondor runs `workflow.py` directly with `transfer_executable=True`,
+`load_profile=True` and `run_as_owner=False`. Input transfer contains the job
+files and `worker_misc.py`. Regardless of the patterns, the worker returns
+`rawData.zip`, `individual_metadata.json` and `batch.log`. The worker preserves
+the simulator log or supplies an empty one. Only flat `.npz` files travel in
+`rawData.zip`. Missing or invalid archives produce a per-job diagnostic.
 
 ## History and tools
 

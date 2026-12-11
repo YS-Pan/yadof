@@ -31,6 +31,13 @@ management, and distributed transfer without importing yadof on an execute node.
 - `write_rawdata_transfer_zip()` always publishes the requested zip atomically,
   stores direct `.npz` members with basename-only archive names, and raises after
   publication if any directory or non-`.npz` entry exists.
+- For a distributed job with `YADOF_RETURN_FILES_B64`, capture the encoded
+  pattern list before callbacks. After cleanup, walk only matching subtrees,
+  skipping runtime paths, package support, links and reparse points. Match
+  `*` and `?` case-insensitively per component with literal brackets. Include
+  descendants of selected directories. Store each selected file once under
+  its job-relative path in `returned_files.zip`. Publish an empty archive if
+  nothing matches or packaging fails. Preserve primary errors in metadata.
 - `RAWDATA_SCHEMA_VERSION` lets the packaged generic workflow write current rawData
   without importing yadof.
 - `rawdata_metadata()` supplies invariant schema/name/shape fields while allowing

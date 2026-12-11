@@ -40,14 +40,13 @@ same-directory `worker_misc.py` and calls `run_workflow()` around task-specific
 work. The helper generates a flat top-level `rawData.zip` in success and error
 paths. The archive contains only member names like `name.npz`; it never contains a
 `rawData/` directory. Condor returns the zip, workflow metadata and `batch.log`.
-The explicit output list also includes each prepared template file at its
-job-relative path, including the executable and assigned parameters. The worker's
-saved copies replace only this individual's files. The template source, package
-helper, sandbox directories and newly created simulator artifacts are outside
-this return list. Worker support captures `execute_machine` while running; submit-side
+Nonempty `HTCONDOR_RETURN_FILES` selects saved or generated files after cleanup.
+The worker stores those in a separate `returned_files.zip`, preserving paths.
+The submit host validates and consumes the archive within the individual job.
+An unmatched pattern leaves existing copies untouched. Templates, worker support
+and sandbox state stay independent. Worker support captures `execute_machine` while running; submit-side
 ClassAds and task metadata do not supply or replace that identity. Submit-side
-restoration is strict and reports missing, corrupt, nested, non-`.npz`, or duplicate
-members.
+rawData restoration reports missing, corrupt, nested, non-`.npz`, or duplicate members.
 
 ## Invariants
 

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import base64
+from fnmatch import fnmatchcase
 import getpass
 import json
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import traceback
@@ -16,7 +19,17 @@ from pathlib import Path
 
 
 RAWDATA_SCHEMA_VERSION = 1
+RETURN_FILES_ZIP = "returned_files.zip"
+RETURN_FILES_ENV = "YADOF_RETURN_FILES_B64"
 _BATCH_LOG_FILE_NAME = "batch.log"
+_PROTECTED_JOB_NAMES = {
+    "worker_misc.py", "rawdata", "rawdata.zip", "rawdata.zip.tmp", _BATCH_LOG_FILE_NAME,
+    RETURN_FILES_ZIP, RETURN_FILES_ZIP + ".tmp", "metadata.json", "metadata.json.tmp",
+    "individual_metadata.json", "individual_metadata.json.tmp", "cost.json", "calc_cost.py",
+    "job.sub", "cluster.id", "condor.log", "stdout.txt", "stderr.txt",
+    "condor_submit.stdout.txt", "condor_submit.stderr.txt", "condor_exec.exe",
+    "_tmp", "_home", "_appdata", "_localappdata",
+}
 _WORKFLOW_METADATA_KEYS = {
     "ended_at",
     "error_message",
@@ -182,6 +195,81 @@ def write_rawdata_transfer_zip(raw_data_dir: str | Path, transfer_zip: str | Pat
         )
 
 
+def return_path_selected(
+    parts: Sequence[str], patterns: Sequence[str], *, directory: bool = False
+) -> bool:
+    """Match Windows-style components, pruning unrelated directories during traversal."""
+
+    names = tuple(part.casefold() for part in parts)
+    if (
+        names[0] in _PROTECTED_JOB_NAMES
+        or names[0].startswith((".", "_condor_"))
+        or any(name in {"__pycache__", ".pytest_cache"} for name in names)
+    ):
+        return False
+    for pattern in patterns:
+        components = pattern.casefold().split("/")
+        if len(components) > len(names) and not directory:
+            continue
+        # If a directory itself matches, include its entire tree. A single
+        # wildcard never spans separators. Brackets are literal on Windows.
+        if all(
+            mask == "*.*" or fnmatchcase(name, mask.replace("[", "[[]"))
+            for name, mask in zip(names, components)
+        ):
+            return True
+    return False
+
+
+def is_link_or_reparse_point(path: Path) -> bool:
+    """Do not follow symbolic links or Windows junctions on either host."""
+
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _write_return_files(base_dir: Path, encoded_patterns: str) -> None:
+    output = base_dir / RETURN_FILES_ZIP
+    temp = output.with_name(output.name + ".tmp")
+    temp.unlink(missing_ok=True)
+    try:
+        patterns = json.loads(base64.urlsafe_b64decode(encoded_patterns))
+        with zipfile.ZipFile(temp, "x", compression=zipfile.ZIP_STORED) as archive:
+            for root, dirs, files in os.walk(base_dir, onerror=_raise_walk_error):
+                folder = Path(root)
+                parts = folder.relative_to(base_dir).parts
+                dirs[:] = sorted(
+                    name for name in dirs
+                    if return_path_selected((*parts, name), patterns, directory=True)
+                    and not is_link_or_reparse_point(folder / name)
+                )
+                for name in sorted(files):
+                    path = folder / name
+                    if (
+                        return_path_selected((*parts, name), patterns)
+                        and not is_link_or_reparse_point(path)
+                        and path.is_file()
+                    ):
+                        archive.write(path, arcname=path.relative_to(base_dir).as_posix())
+    except Exception:
+        # HTCondor still needs every explicit output to deliver error metadata.
+        temp.unlink(missing_ok=True)
+        with zipfile.ZipFile(temp, "x"):
+            pass
+        os.replace(temp, output)
+        raise
+    os.replace(temp, output)
+
+
 def rawdata_metadata(
     name: str,
     shape: Sequence[int],
@@ -225,6 +313,7 @@ def run_workflow(
         )
 
     base_dir = Path(__file__).resolve().parent
+    return_files = os.environ.pop(RETURN_FILES_ENV, None)
     raw_data_dir = base_dir / "rawData"
     raw_data_transfer_zip = base_dir / "rawData.zip"
     individual_metadata_path = base_dir / "individual_metadata.json"
@@ -298,6 +387,15 @@ def run_workflow(
             secondary_errors.append(f"batch.log placeholder creation failed: {exc}")
 
     _remove_runtime_dirs(context)
+
+    if return_files:
+        try:
+            _write_return_files(base_dir, return_files)
+        except Exception as exc:
+            if primary_error is None:
+                primary_error = (exc, exc.__traceback__, _exception_text(exc))
+            else:
+                secondary_errors.append(f"return file packaging failed: {exc}")
 
     final_metadata: dict[str, object] = {
         **task_metadata,

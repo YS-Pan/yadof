@@ -27,6 +27,7 @@ from .config import (
     RAW_DATA_TRANSFER_ZIP_NAME,
 )
 from .resource_requests import HTCondorResourceRequest
+from .worker_files.worker_misc import RETURN_FILES_ZIP
 
 
 ResourceKind = Literal["memory", "disk"]
@@ -44,6 +45,8 @@ _RETRY_FILE_ARTIFACTS = (
     f"{INDIVIDUAL_METADATA_FILE_NAME}.tmp",
     RAW_DATA_TRANSFER_ZIP_NAME,
     f"{RAW_DATA_TRANSFER_ZIP_NAME}.tmp",
+    RETURN_FILES_ZIP,
+    f"{RETURN_FILES_ZIP}.tmp",
     "batch.log",
     "cost.json",
 )

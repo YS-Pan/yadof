@@ -117,7 +117,8 @@ def test_retry_reset_preserves_static_inputs(tmp_path):
     workspace = _workspace(tmp_path)
     job = _job(workspace)
     (job.directory / "metadata.json").write_text("{}\n", encoding="utf-8")
-    for name in ("cluster.id", "condor.log", "individual_metadata.json", "batch.log"):
+    for name in ("cluster.id", "condor.log", "individual_metadata.json", "batch.log",
+                 "returned_files.zip", "returned_files.zip.tmp"):
         (job.directory / name).write_text("old\n", encoding="utf-8")
     for name in ("rawData", "._home", "._tmp"):
         folder = job.directory / name
@@ -127,6 +128,8 @@ def test_retry_reset_preserves_static_inputs(tmp_path):
     assert (job.directory / "workflow.py").is_file()
     assert (job.directory / "metadata.json").is_file()
     assert not (job.directory / "condor.log").exists()
+    assert not (job.directory / "returned_files.zip").exists()
+    assert not (job.directory / "returned_files.zip.tmp").exists()
     assert not (job.directory / "rawData").exists()
 
 

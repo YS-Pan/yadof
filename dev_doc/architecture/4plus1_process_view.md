@@ -60,8 +60,9 @@ already observed by the backend remains completed evidence.
   interpretation without cyclic waiting. Process-tree cleanup and job diagnostics
   remain local backend responsibilities.
 - **Distributed:** the submit host prepares the same logical job. HTCondor executes
-  it under administrator policy and returns the prepared template files to their
-  original per-job paths. Collection waits for transfer completion or a terminal
+  it under administrator policy. After task cleanup the worker packages files
+  selected by `HTCONDOR_RETURN_FILES` separately from flat rawData. The submit
+  host restores them to per-job paths. Collection waits for transfer completion or a terminal
   event, then restores and validates evidence before entering the common finalizer.
   The copied worker lifecycle ensures a top-level `batch.log` exists after task
   cleanup, preserving any simulator log or creating an empty file when needed.

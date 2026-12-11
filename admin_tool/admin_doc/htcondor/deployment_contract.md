@@ -72,14 +72,14 @@ getenv = False
 environment = "USERPROFILE=._home HOME=._home APPDATA=._appdata LOCALAPPDATA=._localappdata TEMP=._tmp TMP=._tmp ..."
 load_profile = True
 run_as_owner = False
-preserve_relative_paths = True
-transfer_output_files = rawData.zip,individual_metadata.json,batch.log,workflow.py,evaluation.py,parameters_constraints.py
+transfer_output_files = rawData.zip,individual_metadata.json,batch.log,returned_files.zip
 ```
 
-The example shows the starter task. Yadof builds the output list from the
-prepared job and includes every template file, including models and nested
-assets at their original relative paths. The package worker helper and sandbox
-directories are input-only. Each transfer targets the corresponding job directory.
+With `HTCONDOR_RETURN_FILES` enabled, yadof passes the patterns as
+`YADOF_RETURN_FILES_B64` in the submit environment and requests
+`returned_files.zip`. The worker creates this separate archive after cleanup,
+including when no files match. The submit host validates and restores the
+selected files to their job-relative paths. An empty setting omits this archive.
 
 The environment string may also carry task runtime settings such as
 `YADOF_HFSS_JOB_CPUCORE`, `YADOF_HFSS_PARALLEL_TASKS`, and
@@ -94,10 +94,10 @@ Each execute workstation should be configured so its slot users can:
 - read installed Python, PyAEDT, and simulator dependencies;
 - write the HTCondor execute scratch directory;
 - load enough Windows profile and system environment state for AEDT/PyAEDT startup;
-- return all prepared template files and create the required job-local
-  `rawData.zip`, `individual_metadata.json` and `batch.log`. The copied worker creates an
-  empty `batch.log` after task cleanup if the simulator did not produce it. The zip
-  contains direct `.npz` members and HTCondor does not return `rawData/`.
+- create all explicitly requested output files. The worker supplies an empty
+  `batch.log` after cleanup if needed. `rawData.zip` always carries only direct
+  `.npz` members. Allow sufficient scratch disk for selected project files and
+  their uncompressed transfer archive.
 
 Workers that run HFSS 2024.1 must also exclude `OMP_THREAD_LIMIT` from
 `STARTER_NUM_THREADS_ENV_VARS`. Keep the other standard thread variables so they
