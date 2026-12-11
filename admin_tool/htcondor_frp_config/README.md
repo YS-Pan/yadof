@@ -92,6 +92,8 @@ HTCondor 的 `LOCAL_CONFIG_FILE` 不识别 shell 引号；脚本对含空格的�
 
 以下命令会重启服务；`-Yes` 明确接受该中断，`-NonInteractive` 禁止交互提问。
 未带 `-Yes` 的交互运行会要求输入 `APPLY` 或 `LEAVE`。
+CPU、内存和磁盘声明均须为正整数，可大于本机检测值。交互模式下优先沿用已保存的声明，
+尚未设置时以检测值为默认值。
 
 ```powershell
 # 在 DESKTOP-A2092 上，沿用当前管理机地址与 outbound CCB 目标范围。

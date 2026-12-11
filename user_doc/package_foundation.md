@@ -28,10 +28,10 @@ Install a built wheel into the Python environment used by submit and local worke
 processes. Add extras only for features you use:
 
 ```powershell
-python -m pip install .\dist\yadof-0.9.1-py3-none-any.whl
-python -m pip install ".\dist\yadof-0.9.1-py3-none-any.whl[surrogate,plot]"
-python -m pip install ".\dist\yadof-0.9.1-py3-none-any.whl[qnehvi]"
-python -m pip install ".\dist\yadof-0.9.1-py3-none-any.whl[viewer]"
+python -m pip install .\dist\yadof-0.9.2-py3-none-any.whl
+python -m pip install ".\dist\yadof-0.9.2-py3-none-any.whl[surrogate,plot]"
+python -m pip install ".\dist\yadof-0.9.2-py3-none-any.whl[qnehvi]"
+python -m pip install ".\dist\yadof-0.9.2-py3-none-any.whl[viewer]"
 ```
 
 On Windows, the same pip installation automatically places `condor_gui.pyw` in
@@ -42,7 +42,9 @@ the neighboring executable, so a Windows `.pyw` association with another Python
 does not select another yadof installation. No extra setup step is required.
 Reinstalling updates the launcher; uninstalling removes it with the package.
 The launcher depends on its installed directory layout; create a shortcut to it
-if you want to launch it from elsewhere. To locate the normal environment's
+if you want to launch it from elsewhere. The optimization console title shows
+the installed yadof version, and its Windows controls use Microsoft YaHei.
+To locate the normal environment's
 Scripts directory, run `python -c "import sysconfig; print(sysconfig.get_path('scripts'))"`.
 
 The default template's declared `submit/optimization.py` program composes
@@ -106,7 +108,7 @@ desktop GUI; the `summary` and `audit` text modes do not open Tkinter. The viewe
 submit-side, read-only inspection software and is never copied into distributed
 jobs.
 
-The current package version is `0.9.1`. Recorded history uses immutable
+The current package version is `0.9.2`. Recorded history uses immutable
 standard-ZIP segments and immutable metadata event files.
 
 The core wheel also exposes `yadof.recorded_data.EvidenceDataset` and `CostTable`.

@@ -88,7 +88,9 @@ the framework wheel and runtime imports.
 
 The installed administrator GUI configures the execute-side interpreter through
 native Windows script handling and grants slot accounts access to runtime and
-scratch directories. Each node owns its local interpreter selection. Applying
+scratch directories. Each node owns its local interpreter selection. Package
+maintenance from the administrator GUI targets only the same MSI's private
+Python prefix. Applying
 that binding records native configuration, registry and existing ACL state for
 recovery.
 

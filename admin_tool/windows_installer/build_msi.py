@@ -186,6 +186,15 @@ def install_wheel(wheel: Path, prefix: Path):
             destination.write_bytes(archive.read(member))
 
 
+def stage_bundled_pip(wheel: Path, prefix: Path, lock: dict):
+    if wheel.name != lock["filename"] or sha256(wheel) != lock["sha256"]:
+        raise ValueError(f"pip wheel does not match the pinned artifact {lock['filename']}")
+    distribution = wheel_metadata(wheel)
+    if (distribution["Name"], distribution["Version"]) != ("pip", lock["version"]):
+        raise ValueError("Pinned pip wheel metadata does not match the lock")
+    install_wheel(wheel, prefix)
+
+
 def stage_launchers(prefix: Path):
     """Compile entries for the current module layout, including reused runtimes."""
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
@@ -216,8 +225,6 @@ def prepare_payload(wheel: Path, work: Path, runtime_source: Path, reference_sit
             "wheel": wheel.name, "wheel_sha256": sha256(wheel), "native_runtime": native,
             "packages": {name: distribution.version for name, distribution in sorted(packages.items())},
             "additional_versions_source": "A2092 submit-host packages for framework features absent on A2094"}
-    (payload / "dependency-manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
-    (payload / "requirements.lock.txt").write_text("\n".join(f"{name}=={version}" for name, version in info["packages"].items()) + "\n", encoding="utf-8")
     run([prefix / "Scripts/python.exe", "-B", "-c",
          "import sys,site,ssl,sqlite3,ctypes,tkinter,numpy,scipy,torch,yadof; "
          "assert sys.flags.isolated and not site.ENABLE_USER_SITE; "
@@ -238,9 +245,9 @@ def payload_from_installation(wheel: Path, work: Path, source: Path, manifest: P
         original = source.joinpath(*relative.parts)
         if not original.is_file() or sha256(original) != item["sha256"]:
             raise ValueError(f"Installed reference differs from release manifest: {relative}")
-        # The new wheel owns the complete yadof package and distribution metadata.
+        # The new wheels own the complete yadof and pip distributions.
         if relative.parts[:3] == ("yadof_env", "Lib", "site-packages") and len(relative.parts) > 3:
-            if relative.parts[3] == "yadof" or relative.parts[3].startswith("yadof-"):
+            if relative.parts[3] in ("yadof", "pip") or relative.parts[3].startswith(("yadof-", "pip-")):
                 continue
         copy_file(original, payload.joinpath(*relative.parts))
     prefix = payload / "yadof_env"
@@ -249,7 +256,6 @@ def payload_from_installation(wheel: Path, work: Path, source: Path, manifest: P
     info = json.loads((payload / "dependency-manifest.json").read_text(encoding="utf-8"))
     info.update(wheel=wheel.name, wheel_sha256=sha256(wheel),
                 runtime_reference_manifest_sha256=sha256(manifest))
-    (payload / "dependency-manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     return payload, info
 
 
@@ -500,6 +506,7 @@ def build_database(payload: Path, work: Path, destination: Path, version: str, f
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, required=True)
+    parser.add_argument("--pip-wheel", type=Path, help="Offline wheel pinned by pip-wheel.json; required for a new payload")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--runtime-source", type=Path, default=Path(sys.base_prefix))
     parser.add_argument("--reference-site", type=Path, action="append", default=[], help="Additional audited/extracted wheel site used before the build environment")
@@ -511,6 +518,9 @@ def main():
     args = parser.parse_args()
     if os.name != "nt" or sys.version_info[:3] != (3, 11, 15):
         parser.error("Use the audited Windows x64 CPython 3.11.15 builder")
+    if not args.reuse_payload and args.pip_wheel is None:
+        parser.error("A new payload requires --pip-wheel")
+    pip_lock = json.loads((HERE / "pip-wheel.json").read_text(encoding="utf-8"))
     work = args.work.resolve()
     work.relative_to((ROOT / "temp").resolve())
     work.mkdir(parents=True, exist_ok=True)
@@ -519,12 +529,21 @@ def main():
         info = json.loads((payload / "dependency-manifest.json").read_text(encoding="utf-8"))
         if info["wheel_sha256"] != sha256(args.wheel):
             raise ValueError("The staged payload belongs to a different wheel; use a new work directory")
+        if info.get("pip_wheel") != pip_lock or info["packages"].get("pip") != pip_lock["version"]:
+            raise ValueError("The staged payload does not contain the pinned pip wheel; use a new work directory")
     elif args.installed_source:
         if not args.source_manifest:
             parser.error("--installed-source requires --source-manifest")
         payload, info = payload_from_installation(args.wheel.resolve(), work, args.installed_source.resolve(), args.source_manifest.resolve())
     else:
         payload, info = prepare_payload(args.wheel.resolve(), work, args.runtime_source.resolve(), args.reference_site)
+    if not args.reuse_payload:
+        stage_bundled_pip(args.pip_wheel.resolve(), payload / "yadof_env", pip_lock)
+        info["packages"]["pip"] = pip_lock["version"]
+        info["pip_wheel"] = pip_lock
+        (payload / "dependency-manifest.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+        requirements = (f"{name}=={version}\n" for name, version in sorted(info["packages"].items()))
+        (payload / "requirements.lock.txt").write_text("".join(requirements), encoding="utf-8")
     stage_admin(payload)
     for name, version in {**BASELINE, **ADDITIONAL}.items():
         if info["packages"].get(name) != version:

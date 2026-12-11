@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import socket
 import subprocess
 import tempfile
@@ -242,8 +241,6 @@ class Backend:
             cfg.validate_python()
         elif not detached:
             cfg.validate()
-            if cfg.execute:
-                self.check_resources(cfg)
         elif not Path(cfg.root_config).is_file():
             raise ValueError("请选择有效的 HTCondor 根配置")
         data = self.state_path.parent
@@ -337,17 +334,6 @@ class Backend:
         message = "Python 绑定与权限已保存并应用" if python_only else (
             "已退出所有集群并禁用本机 HTCondor" if detached else "设置已保存并重启 HTCondor")
         return f"{message}。备份：{backup}"
-
-    @staticmethod
-    def check_resources(cfg):
-        import psutil
-        if cfg.cpus > (os.cpu_count() or 1) or cfg.memory_mb > psutil.virtual_memory().total // 1024**2:
-            raise ValueError("声明的 CPU 或内存超过本机资源")
-        path = Path(cfg.execute_dir)
-        while not path.exists() and path != path.parent:
-            path = path.parent
-        if cfg.disk_mb > shutil.disk_usage(path).free // 1024**2:
-            raise ValueError("声明的磁盘超过执行目录所在磁盘的可用空间")
 
 
 def adapters():

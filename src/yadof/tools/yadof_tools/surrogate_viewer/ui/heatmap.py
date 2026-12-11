@@ -8,6 +8,7 @@ from typing import Callable
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from ..._shared.typography import UI_FONT_FAMILY
 from ..backend import CrossGenerationErrorAudit, SurrogateWorkspace
 from .plots import HeatmapPlot
 from .widgets import bind_combobox_keyboard
@@ -56,7 +57,7 @@ class HeatmapTab(ttk.Frame):
         ttk.Label(
             toolbar,
             text="Independent cross-generation audit",
-            font=("Segoe UI Semibold", 11),
+            font=(UI_FONT_FAMILY, 11, "bold"),
         ).pack(side=tk.LEFT, padx=(0, 18))
         ttk.Label(toolbar, text="Error").pack(side=tk.LEFT, padx=(0, 5))
         self.error_type_combo = ttk.Combobox(

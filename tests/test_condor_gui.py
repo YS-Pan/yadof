@@ -368,6 +368,11 @@ def workspace_gui(tmp_path, monkeypatch):
         root.destroy()
 
 
+def test_workspace_gui_title_shows_installed_version(workspace_gui) -> None:
+    app, _ = workspace_gui
+    assert importlib.metadata.version("yadof") in app.root.title()
+
+
 @pytest.fixture
 def synchronous_gui_workers(monkeypatch):
     monkeypatch.setattr(

@@ -15,7 +15,9 @@ import threading
 import time
 from typing import Callable
 
+from yadof import __version__
 from yadof.config import load_config
+from yadof.tools.yadof_tools._shared.typography import configure_tk_fonts
 
 
 from yadof.tools.yadof_tools.view_error import (
@@ -312,6 +314,7 @@ class CondorGUI:
         import tkinter as tk
         from tkinter import ttk
 
+        configure_tk_fonts(root)
         self.root = root
         self.tk = tk
         self.ttk = ttk
@@ -339,7 +342,7 @@ class CondorGUI:
         self.elapsed_var = tk.StringVar(value="仿真总耗时：00:00:00")
         self.state_var = tk.StringVar(value="就绪")
         self.pool_var = tk.StringVar(value="Condor：等待查询")
-        root.title("yadof · 优化控制台")
+        root.title(f"yadof {__version__} · 优化控制台")
         root.geometry("1050x720")
         root.minsize(800, 560)
         root.protocol("WM_DELETE_WINDOW", self.close)

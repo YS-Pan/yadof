@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
 import json
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +36,9 @@ assert importlib.util.find_spec('pyaedt') is None
 assert all('site-packages' not in path.lower() or pathlib.Path(path).is_relative_to(prefix) for path in sys.path)
 versions = {canonicalize_name(d.metadata['Name']): d.version for d in metadata.distributions() if d.metadata['Name']}
 assert not ({'pyaedt','ansys-aedt-core','htcondor','pychrono','conda-pack'} & versions.keys())
+import pip
+assert pathlib.Path(pip.__file__).is_relative_to(prefix)
+assert pip.__version__ == manifest['pip_wheel']['version'] == versions['pip']
 for name, version in manifest['packages'].items():
     assert versions[name] == version, (name, versions.get(name), version)
 for d in metadata.distributions():
@@ -89,6 +94,8 @@ root.update()
 assert len(admin.tabs.tabs()) == 4
 assert admin.tabs.tab(admin.tabs.tabs()[1], 'text') == 'Python 与权限'
 assert pathlib.Path(admin.var('python_executable').get()) == prefix / 'Scripts/python.exe'
+assert admin.package_python == prefix / 'Scripts/python.exe'
+assert all(control.instate(('!disabled',)) for control in admin.package_controls)
 from admin_tool.cluster_config.runtime import Backend
 python_info = Backend().inspect_python(admin.var('python_executable').get())
 assert pathlib.Path(python_info['prefix']) == prefix
@@ -100,7 +107,7 @@ assert 'Machine' not in admin.status_table['columns']
 root.destroy()
 import yadof
 assert pathlib.Path(yadof.__file__).is_relative_to(prefix)
-result = {'python':sys.version,'executable':sys.executable,'yadof':yadof.__version__,'yadof_origin':yadof.__file__,'numpy':np.__version__,'torch':torch.__version__,'torch_cuda':torch.version.cuda,'matplotlib':matplotlib.__version__,'sklearn':sklearn.__version__,'isolated':sys.flags.isolated,'user_site':site.ENABLE_USER_SITE,'package_count':len(versions),'tk_gui':True}
+result = {'python':sys.version,'executable':sys.executable,'yadof':yadof.__version__,'yadof_origin':yadof.__file__,'pip':pip.__version__,'numpy':np.__version__,'torch':torch.__version__,'torch_cuda':torch.version.cuda,'matplotlib':matplotlib.__version__,'sklearn':sklearn.__version__,'isolated':sys.flags.isolated,'user_site':site.ENABLE_USER_SITE,'package_count':len(versions),'tk_gui':True}
 (pathlib.Path(sys.argv[1])/'runtime-evidence.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
 print(json.dumps(result))
 '''
@@ -120,6 +127,61 @@ def run(args, work: Path, label: str, *, expected=0, environment=None):
         raise RuntimeError(f"{label}: exit {result.returncode}, expected {expected}; see {work / (label + '.txt')}")
     print(f"PASS {label}", flush=True)
     return result
+
+
+def verify_pip_package_lifecycle(python: Path, work: Path, environment: dict):
+    name = "yadof_msi_pip_probe"
+    version = "1.0"
+    dist_info = f"{name}-{version}.dist-info"
+    wheel = work / f"{name}-{version}-py3-none-any.whl"
+    files = {
+        f"{name}.py": b"value = 'MSI acceptance'\n",
+        f"{dist_info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n".encode(),
+        f"{dist_info}/WHEEL": b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    with zipfile.ZipFile(wheel, "w") as archive:
+        records = []
+        for filename, content in files.items():
+            archive.writestr(filename, content)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).decode().rstrip("=")
+            records.append(f"{filename},sha256={digest},{len(content)}\n")
+        record = f"{dist_info}/RECORD"
+        archive.writestr(record, "".join(records) + f"{record},,\n")
+
+    probe = r'''
+import importlib
+import importlib.metadata as metadata
+from importlib.util import find_spec
+from pathlib import Path
+import sys
+
+source, name, version = sys.argv[1:]
+prefix = Path(sys.prefix)
+sys.path.insert(0, str(prefix.parent))
+from admin_tool.cluster_config import package_runtime
+
+assert package_runtime.bundled_package_python() == Path(sys.executable)
+run_pip = package_runtime._pip
+def offline_pip(executable, prefix, *arguments):
+    if arguments[0] == 'install':
+        arguments += ('--no-index', '--find-links', source)
+    return run_pip(executable, prefix, *arguments)
+package_runtime._pip = offline_pip
+
+try:
+    assert version in package_runtime.manage_package('install', name, version)
+    module = importlib.import_module(name)
+    assert module.value == 'MSI acceptance'
+    assert Path(module.__file__).is_relative_to(prefix / 'Lib/site-packages')
+    assert metadata.version(name) == version
+    assert version in package_runtime.manage_package('remove', name, version)
+    del sys.modules[name]
+    assert find_spec(name) is None
+    assert all(d.metadata['Name'] != name for d in metadata.distributions())
+finally:
+    (prefix / '.yadof-package.lock').unlink(missing_ok=True)
+'''
+    run([python, "-B", "-c", probe, work, name, version], work, "pip-offline-lifecycle", environment=environment)
 
 
 def main():
@@ -234,6 +296,7 @@ def main():
         probe = work / "runtime_probe.py"
         probe.write_text(PROBE, encoding="utf-8")
         run([python, "-B", probe, work], work, "runtime", environment=environment)
+        verify_pip_package_lifecycle(python, work, environment)
         run([cli, "docs", "show", "user", "README.md"], work, "installed-docs")
         run([cli, "init", workspace], work, "init")
         run([cli, "check", "--workspace", workspace], work, "check")
@@ -290,7 +353,7 @@ def main():
     assert unknown.read_text(encoding="utf-8") == "retain unknown files"
     assert installer.MsiQueryProductStateW(product) == -1
     (work / "acceptance.json").write_text(json.dumps({"msi":str(published_msi), "sha256":manifest["sha256"], "isolated_qa_copy":args.isolated_copy, "product_code":product,
-        "status":"passed", "checks":["installation", "all installed file hashes", "CLI", "GUI launcher and Tk controller", "dependency/native imports", "isolation", "installed docs", "task init/check", "local smoke", "one four-individual generation", "repair", "same-version upgrade", "uninstall", "external and unknown data preserved"]},indent=2), encoding="utf-8")
+        "status":"passed", "checks":["installation", "all installed file hashes", "CLI", "GUI launcher and Tk controller", "dependency/native imports", "isolation", "offline pip install, import and uninstall", "installed docs", "task init/check", "local smoke", "one four-individual generation", "repair", "same-version upgrade", "uninstall", "external and unknown data preserved"]},indent=2), encoding="utf-8")
     print(f"Acceptance passed: {work / 'acceptance.json'}", flush=True)
 
 

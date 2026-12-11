@@ -39,6 +39,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from yadof import __version__
 from yadof.tools.user_tools.aedt_parameters.parameter_extraction import (
     OptParam,
     ParameterExtractionResult,
@@ -46,10 +47,12 @@ from yadof.tools.user_tools.aedt_parameters.parameter_extraction import (
     export_aedt_parameters,
     read_aedt_parameters,
 )
+from yadof.tools.yadof_tools._shared.typography import configure_tk_fonts
 
 
 class AedtParametersApp:
     def __init__(self, root: tk.Tk, *, script_dir: Path) -> None:
+        configure_tk_fonts(root)
         self.root = root
         self.default_backup = script_dir / "parameters_backup"
         self.project = tk.StringVar(master=root)
@@ -60,7 +63,7 @@ class AedtParametersApp:
         self.busy = False
         self.controls: list[ttk.Widget] = []
 
-        root.title("AEDT 优化变量 → yadof 参数文件")
+        root.title(f"yadof {__version__} · AEDT 优化变量导出")
         root.geometry("880x540")
         root.minsize(680, 420)
         root.columnconfigure(0, weight=1)

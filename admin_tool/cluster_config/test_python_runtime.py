@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from admin_tool.cluster_config import model, python_runtime, runtime
+from admin_tool.cluster_config import model, package_runtime, python_runtime, runtime
 from admin_tool.cluster_config.app import AdminApp
 from admin_tool.cluster_config.model import Settings, clean_config, default_python
 from admin_tool.cluster_config.runtime import Backend, config_path
@@ -42,12 +42,29 @@ def test_installed_default_and_old_state(tmp_path, monkeypatch):
     python = installed / "yadof_env/Scripts/python.exe"
     python.parent.mkdir(parents=True)
     python.touch()
-    monkeypatch.setattr(model, "__file__", str(installed / "admin_tool/cluster_config/model.py"))
+    monkeypatch.setattr(package_runtime, "__file__", str(installed / "admin_tool/cluster_config/package_runtime.py"))
     state = sample().state()
     del state["python_executable"], state["python_temp_dir"]
     restored = Settings.from_state(state)
     assert restored.python_executable == str(python)
     assert restored.port == 25564
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive defaults")
+@pytest.mark.parametrize(("drive_type", "mounted", "expected"), [
+    (1, False, None), (3, False, None), (3, True, "R:/Temp"), (4, True, None), (6, True, "R:/Temp"),
+])
+def test_default_job_temp_prefers_available_local_r_drive(monkeypatch, drive_type, mounted, expected):
+    import ctypes
+
+    is_dir = Path.is_dir
+    monkeypatch.setattr(ctypes.windll.kernel32, "GetDriveTypeW", lambda anchor: drive_type)
+    monkeypatch.setattr(Path, "is_dir", lambda path: mounted if path == Path("R:/") else is_dir(path))
+    saved = sample(python_temp_dir="D:/custom-temp").state()
+    assert Settings.from_state(saved).python_temp_dir == "D:/custom-temp"
+    del saved["python_temp_dir"]
+    fallback = str(model.DATA.parent / "YadofJobs" / "tmp")
+    assert Settings.from_state(saved).python_temp_dir == (expected or fallback)
 
 
 @pytest.mark.parametrize("temporary", ["relative", "D:/", 'D:/bad"$dir'])

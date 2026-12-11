@@ -18,6 +18,9 @@ matplotlib.use("TkAgg")
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from yadof import __version__
+
+from .._shared.typography import UI_FONT_FAMILY
 from .backend import AuditCancelled, PredictionResult, SurrogateWorkspace
 from .ui.heatmap import HeatmapTab
 from .ui.interactive import InteractiveTab
@@ -32,7 +35,7 @@ class SurrogateViewerApp:
         workspace: str | Path | None = None,
     ) -> None:
         self.root = root
-        self.root.title("yadof surrogate checkpoint viewer")
+        self.root.title(f"yadof {__version__} · Surrogate checkpoint viewer")
         self.root.geometry("1460x900")
         self.root.minsize(1100, 700)
         self.root.configure(background=BACKGROUND)
@@ -349,10 +352,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from matplotlib import font_manager
+
     args = build_parser().parse_args(argv)
     root = tk.Tk()
-    SurrogateViewerApp(root, args.workspace)
-    root.mainloop()
+    plot_style = {}
+    if UI_FONT_FAMILY in font_manager.get_font_names():
+        plot_style["font.family"] = UI_FONT_FAMILY
+    with matplotlib.rc_context(plot_style):
+        SurrogateViewerApp(root, args.workspace)
+        root.mainloop()
     return 0
 
 

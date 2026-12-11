@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from yadof import __version__
+
 from . import FAILURE_COLUMNS, FAILURE_HEADERS, FailureRow, failure_sort_key
 
 
@@ -12,7 +14,7 @@ def show_errors(root, rows: list[FailureRow], *, on_error):
     from tkinter import ttk
 
     window = tk.Toplevel(root)
-    window.title(f"失败记录（{len(rows)}）")
+    window.title(f"yadof {__version__} · 失败记录（{len(rows)}）")
     window.geometry("1200x500")
     frame = ttk.Frame(window, padding=8)
     frame.pack(fill="both", expand=True)

@@ -61,10 +61,17 @@ jobs:
           Invoke-WebRequest https://ziglang.org/download/0.14.1/zig-x86_64-windows-0.14.1.zip -OutFile temp/zig.zip
           if ((Get-FileHash -Algorithm SHA256 temp/zig.zip).Hash.ToLower() -ne '554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c') { throw 'Compiler digest mismatch' }
           Expand-Archive -LiteralPath temp/zig.zip -DestinationPath temp/toolchains
+      - name: Obtain the pinned pip wheel
+        run: |
+          $lock = Get-Content -Raw admin_tool/windows_installer/pip-wheel.json | ConvertFrom-Json
+          $wheel = [IO.Path]::GetFullPath((Join-Path temp $lock.filename))
+          Invoke-WebRequest -Uri $lock.url -OutFile $wheel
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $wheel).Hash.ToLower() -ne $lock.sha256) { throw 'pip wheel digest mismatch' }
+          "YADOF_PIP_WHEEL=$wheel" >> $env:GITHUB_ENV
       - name: Build the Windows MSI
         run: |
           $python = Join-Path $env:YADOF_REFERENCE 'yadof_env/Scripts/python.exe'
-          & $python admin_tool/windows_installer/build_msi.py --wheel "dist/yadof-${env:YADOF_VERSION}-py3-none-any.whl" --work temp/b --installed-source $env:YADOF_REFERENCE --source-manifest temp/reference-download/yadof-0.8.0-a2094-win-x64.manifest.json --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe --output "dist/yadof-${env:YADOF_VERSION}-a2094-win-x64.msi"
+          & $python admin_tool/windows_installer/build_msi.py --wheel "dist/yadof-${env:YADOF_VERSION}-py3-none-any.whl" --pip-wheel $env:YADOF_PIP_WHEEL --work temp/b --installed-source $env:YADOF_REFERENCE --source-manifest temp/reference-download/yadof-0.8.0-a2094-win-x64.manifest.json --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe --output "dist/yadof-${env:YADOF_VERSION}-a2094-win-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
       - name: Validate an isolated MSI identity
         run: |

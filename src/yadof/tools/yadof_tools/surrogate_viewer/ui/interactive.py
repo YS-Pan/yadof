@@ -9,6 +9,7 @@ from typing import Callable
 import tkinter as tk
 from tkinter import ttk
 
+from ..._shared.typography import UI_FONT_FAMILY
 from ..backend import (
     DimensionSpec,
     PlotRequest,
@@ -146,7 +147,7 @@ class InteractiveTab(ttk.Frame):
             ),
             style="Panel.TLabel",
             foreground=MUTED,
-            font=("Segoe UI", 8),
+            font=(UI_FONT_FAMILY, 8),
         ).grid(row=9, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
         controls.columnconfigure(1, weight=1)
 
@@ -259,7 +260,7 @@ class InteractiveTab(ttk.Frame):
             text="Select 0–2 axes; enter fixed coordinates for the rest.",
             style="Panel.TLabel",
             foreground=MUTED,
-            font=("Segoe UI", 8),
+            font=(UI_FONT_FAMILY, 8),
         ).grid(row=0, column=0, columnspan=5, sticky=tk.W, pady=(0, 3))
         default_axis = next(
             (
@@ -535,7 +536,7 @@ class InteractiveTab(ttk.Frame):
                 text=f"valid range {range_text}{suffix}",
                 style="Panel.TLabel",
                 foreground=MUTED,
-                font=("Segoe UI", 8),
+                font=(UI_FONT_FAMILY, 8),
             ).pack(anchor=tk.W)
             self._slider_values.append(variable)
             self._slider_labels.append(value_label)

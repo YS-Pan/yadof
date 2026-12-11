@@ -1,12 +1,17 @@
 """Offline tests: no service changes or live cluster writes."""
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import time
 import tomllib
+from types import SimpleNamespace
 
 import pytest
 
+from admin_tool.cluster_config import app, model, package_runtime
 from admin_tool.cluster_config.model import Proxy, Settings, Visitor, clean_config, condor_values, frpc_text, read_frpc, status_rows
 from admin_tool.cluster_config.runtime import Backend, config_path
 
@@ -111,7 +116,6 @@ def test_metadata_cleanup_rejects_legacy_macro_in_job_wrapper(expression):
 
 
 def test_real_condor_parser_and_frpc(tmp_path):
-    import shutil
     condor = shutil.which("condor_config_val")
     frpc = Path("D:/FRP/frp_0.71.0_windows_amd64/frpc.exe")
     if not condor or not frpc.is_file():
@@ -143,6 +147,32 @@ def test_real_condor_parser_and_frpc(tmp_path):
     assert "sample-only" not in changes[root.resolve()]
 
 
+def test_apply_accepts_resource_declarations_above_host_capacity(tmp_path, monkeypatch):
+    import psutil
+
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(total=64 * 1024**2))
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=128 * 1024**2))
+    monkeypatch.setattr(model, "__file__", str(tmp_path / "install/admin_tool/cluster_config/model.py"))
+    root, state = tmp_path / "condor_config", tmp_path / "data/state.json"
+    root.write_text("original", encoding="utf-8")
+    execute = tmp_path / "execute"
+    cfg = sample(mode="lan", interface="192.168.1.2", manager="manager", root_config=str(root),
+                 execute_dir=str(execute), python_temp_dir=str(execute / "temp"),
+                 cpus=4, memory_mb=256, disk_mb=512)
+    backend = Backend(state_path=state, control=lambda action, **kwargs: "{}")
+
+    def plan(settings, work, **kwargs):
+        declarations = condor_values(settings)
+        text = "\n".join(f"{key} = {declarations[key]}" for key in ("NUM_CPUS", "MEMORY", "DISK"))
+        return {root: text}, {root: root.read_text(encoding="utf-8")}
+
+    monkeypatch.setattr(backend, "plan", plan)
+    backend.apply(cfg)
+    assert root.read_text(encoding="utf-8") == "NUM_CPUS = 4\nMEMORY = 256\nDISK = 524288"
+    assert json.loads(state.read_text(encoding="utf-8"))["disk_mb"] == 512
+
+
 def test_failed_start_restores_files_and_lifecycle(tmp_path):
     root, state = tmp_path / "condor_config", tmp_path / "state.json"
     root.write_text("original", encoding="utf-8")
@@ -172,3 +202,55 @@ def test_local_address_survives_collector_failure(tmp_path):
         return str(address_file) if args[-1] == "MASTER_ADDRESS_FILE" else str(tmp_path / "missing")
     rows, addresses, error = Backend(run=run).snapshot(sample())
     assert rows == [] and "25564" in addresses[0] and error == "collector offline"
+
+
+def test_package_controls_dispatch_independently_of_job_python(tmp_path, monkeypatch):
+    import tkinter as tk
+    from tkinter import messagebox
+
+    package_python = tmp_path / "yadof_env/Scripts/python.exe"
+    job_python = str(tmp_path / "separate/python.exe")
+    calls, errors = [], []
+
+    def manage(action, name, version):
+        calls.append((action, name, version))
+        if action == "remove":
+            raise RuntimeError("simulated pip failure")
+        return "installed"
+
+    monkeypatch.setattr(app, "distribution_version", lambda name: "0.9.2")
+    monkeypatch.setattr(package_runtime, "bundled_package_python", lambda: package_python)
+    monkeypatch.setattr(package_runtime, "manage_package", manage)
+    monkeypatch.setattr(messagebox, "showerror", lambda title, message, **kwargs: errors.append(message))
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        admin = app.AdminApp(root, poll=False)
+        assert root.title() == "Yadof 0.9.2 · 集群配置"
+        assert admin.package_python == package_python
+        admin.var("python_executable").set(job_python)
+        admin.package_name.set("demo-package")
+        admin.package_version.set("1.2.3")
+
+        def invoke(button):
+            button.invoke()
+            assert admin.package_busy
+            assert admin.package_install_button.instate(["disabled"])
+            assert admin.package_remove_button.instate(["disabled"])
+            deadline = time.monotonic() + 3
+            while admin.package_busy and time.monotonic() < deadline:
+                root.update()
+                time.sleep(0.01)
+            assert not admin.package_busy
+            assert admin.package_remove_button.instate(["!disabled"])
+
+        invoke(admin.package_install_button)
+        assert admin.package_status.get() == "installed"
+        invoke(admin.package_remove_button)
+        assert errors == ["simulated pip failure"]
+        assert calls == [("install", "demo-package", "1.2.3"), ("remove", "demo-package", "1.2.3")]
+        assert admin.var("python_executable").get() == job_python
+        assert "package_name" not in admin.get_settings().state()
+    finally:
+        root.destroy()

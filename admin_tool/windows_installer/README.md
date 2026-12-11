@@ -11,6 +11,7 @@ and current-action text track Windows Installer's actual work. Desktop
 and Start menu shortcuts open the GUI; the CLI is
 `<installation>\yadof_env\Scripts\yadof.exe`. Python is
 `<installation>\yadof_env\Scripts\python.exe`.
+The private interpreter includes pip, available through `python.exe -m pip`.
 
 The runtime is self-contained, not a copied venv that depends on a Python install
 elsewhere. The DLL's `python311._pth` and explicit `pyvenv.cfg` site policy exclude
@@ -71,11 +72,16 @@ It never copies an entire site-packages or environment directory. All required
 baseline versions must already exist; mismatches or missing files stop the build.
 
 First build and regularly install the current wheel following `dev_doc/README.md`.
-Then, from the repository root:
+From the repository root, obtain the locked pip wheel and pass its local path to
+the builder. The builder verifies its SHA-256 before staging it for offline installation.
 
 ```powershell
+$pipLock = Get-Content -Raw admin_tool/windows_installer/pip-wheel.json | ConvertFrom-Json
+$pipWheel = Join-Path temp $pipLock.filename
+Invoke-WebRequest -Uri $pipLock.url -OutFile $pipWheel
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/build_msi.py `
-    --wheel dist/yadof-0.9.1-py3-none-any.whl `
+    --wheel dist/yadof-0.9.2-py3-none-any.whl `
+    --pip-wheel $pipWheel `
     --work temp/msi-a2094-build `
     --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe
 ```
@@ -94,7 +100,7 @@ Use a new empty work directory for each payload. `--reuse-payload` rebuilds the 
 from that work directory's existing snapshot. Work must remain below root temp/.
 The MSI, SHA-256 file and manifest are published to dist/. The manifest records
 every installed file and digest, dependency versions, original runtime package
-identities, the source wheel digest and native folder-picker source/binary hashes.
+identities, the yadof and pip wheel digests and native folder-picker source/binary hashes.
 The picker is embedded in the MSI Binary table and runs only from the Browse
 button, before installation, without depending on a pre-existing Python runtime.
 Retain the manifest with the release. Package license
@@ -104,7 +110,7 @@ Signing requires a publisher certificate and is separate from local construction
 ## Installation and servicing
 
 ```powershell
-msiexec /i yadof-0.9.1-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
+msiexec /i yadof-0.9.2-a2094-win-x64.msi /qn INSTALLDIR="D:\Apps\Yadof" /L*v install.log
 ```
 
 The MSI owns its installed program files and shortcuts. Repair and uninstall are
@@ -119,13 +125,13 @@ files, workspaces, external Python environments, services or user data. Runtime
 bytecode writing is disabled so ordinary use does not leave Python caches behind.
 
 Validate actual installation, private-runtime isolation, CLI/GUI dependencies,
-task execution, repair and uninstall using a temporary installation and external
-workspace before distributing an artifact. No simulator or real optimization
-campaign is needed for that acceptance.
+offline pip package installation and removal, task execution, repair and uninstall
+using a temporary installation and external workspace before distributing an artifact.
+No simulator or real optimization campaign is needed for that acceptance.
 
 ```powershell
 & '..\.venv\Scripts\python.exe' admin_tool/windows_installer/validate_msi.py `
-    --msi dist/yadof-0.9.1-a2094-win-x64.msi `
+    --msi dist/yadof-0.9.2-a2094-win-x64.msi `
     --work temp/msi-qa
 ```
 

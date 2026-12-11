@@ -7,6 +7,10 @@ from pathlib import Path
 import queue
 import threading
 
+from yadof import __version__
+
+from .typography import configure_tk_fonts
+
 
 def build_view(kind: str, workspace: Path) -> tuple[str, object]:
     if kind == "error":
@@ -35,11 +39,12 @@ class HistoryViewApp:
         import tkinter as tk
         from tkinter import ttk
 
+        configure_tk_fonts(root)
         self.root, self.kind, self.workspace = root, kind, workspace
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
         self.busy = True
         self.exit_code = 0
-        root.title(f"yadof · view{kind}")
+        root.title(f"yadof {__version__} · view{kind}")
         root.geometry("600x150")
         frame = ttk.Frame(root, padding=18)
         frame.pack(fill="both", expand=True)

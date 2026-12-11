@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from ..._shared.typography import UI_FONT_FAMILY
 from .style import ACCENT, PANEL, TEXT
 
 
@@ -42,7 +43,7 @@ class CheckmarkToggle(tk.Checkbutton):
             pady=3,
             takefocus=True,
             cursor="hand2",
-            font=("Segoe UI", 10),
+            font=(UI_FONT_FAMILY, 10),
         )
         self._trace_id = variable.trace_add("write", self._sync_from_variable)
         self._sync()

@@ -52,14 +52,15 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''将 tools 分为 `yadof_tools` 和 `user_tools`。
+    notes = f'''## 安装和集群配置
 
-- `yadof_tools` 顶层提供 `viewcost.pyw`、`viewtime.pyw`、`viewerror.pyw`、`surrogateviewer.pyw`；各工具的 Python 实现放入独立子目录。
-- `user_tools/aedt_parameters_gui.pyw` 包含完整 AEDT 桌面界面，共用解析器单独保存。只导出 `OptimizationSetup1` 中 Include 勾选的变量，并在替换参数文件前保存原文件备份。
-- 所有双击入口使用所属安装环境。主 GUI 的 tools 按钮打开分类目录，进度条旁显示按次清零、启停联动的总耗时。
-- CLI 命令和参数保持不变。Python 工具导入路径更新到 `yadof.tools.yadof_tools` 和 `yadof.tools.user_tools.aedt_parameters`。
+- 在「Python 与权限」页输入包名和可选版本，即可安装或移除当前 MSI 自带的 Python 包。填写版本后，移除只在已装版本匹配时执行。
+- 有可用的本地 R: 盘时，作业默认临时目录是 `R:/Temp`。其他计算机继续使用 `%PROGRAMDATA%\\YadofJobs\\tmp`，已保存的路径优先。
+- 允许将调度用的 CPU、内存和磁盘声明为高于本机实测容量的正整数。
+- GUI 主窗口的标题栏显示当前安装的 yadof 版本。
+- Windows GUI 控件和内嵌图表使用微软雅黑。
 
-Windows x64 MSI 沿用已审计的 CPython 3.11.15 和依赖，重新生成当前模块布局的启动器。已通过隔离安装、GUI/依赖、通用任务、修复、同版本升级、卸载及数据保留验收。验证报告和 SHA-256 随资产发布。
+Windows x64 MSI 随附已审计的 CPython 3.11.15 和锁定版本的 pip。隔离安装、包管理、通用任务、修复、升级和卸载的验证报告与 SHA-256 随资产发布。
 
 源码提交：`{commit}`。
 '''

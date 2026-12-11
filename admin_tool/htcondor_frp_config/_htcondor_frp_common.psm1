@@ -135,8 +135,8 @@ function Get-FrpResources {
     param($Context, [string]$ExecuteDirectory, [long]$Cpus, [long]$MemoryMiB, [long]$DiskMiB,
           [switch]$NonInteractive)
     $computer = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-    $cpuLimit = [int]$computer.NumberOfLogicalProcessors
-    $memoryLimit = [long][math]::Floor($computer.TotalPhysicalMemory / 1MB)
+    $detectedCpus = [int]$computer.NumberOfLogicalProcessors
+    $detectedMemory = [long][math]::Floor($computer.TotalPhysicalMemory / 1MB)
     $pathDefault = Get-FrpValue $Context 'EXECUTE'
     if (-not $pathDefault) { $pathDefault = Join-Path (Split-Path -Parent $Context.RootConfig) 'execute' }
     $path = Assert-FrpResourcePath (Read-FrpText 'Execute directory' $ExecuteDirectory $pathDefault -NonInteractive:$NonInteractive)
@@ -155,22 +155,26 @@ function Get-FrpResources {
     }
     $drive = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $path.Substring(0, 2)) -ErrorAction Stop
     if (-not $drive -or $drive.DriveType -ne 3) { throw 'Use a mounted local fixed drive, not a mapped/network drive.' }
-    $diskLimit = [long][math]::Floor($drive.FreeSpace / 1MB)
+    $freeDisk = [long][math]::Floor($drive.FreeSpace / 1MB)
     $values = @{}
     foreach ($spec in @(
-        @{ Key='Cpus'; Value=$Cpus; Macro='NUM_CPUS'; Limit=$cpuLimit },
-        @{ Key='MemoryMiB'; Value=$MemoryMiB; Macro='MEMORY'; Limit=$memoryLimit },
-        @{ Key='DiskMiB'; Value=$DiskMiB; Macro='YADOF_DECLARED_DISK_MB'; Limit=$diskLimit }
+        @{ Key='Cpus'; Value=$Cpus; Macro='NUM_CPUS'; Detected=$detectedCpus },
+        @{ Key='MemoryMiB'; Value=$MemoryMiB; Macro='MEMORY'; Detected=$detectedMemory },
+        @{ Key='DiskMiB'; Value=$DiskMiB; Macro='YADOF_DECLARED_DISK_MB'; Detected=$freeDisk }
     )) {
         $old = Get-FrpValue $Context $spec.Macro
-        if ($old -notmatch '^\d+$' -or [decimal]$old -gt $spec.Limit -or [decimal]$old -lt 1) { $old = [string]$spec.Limit }
+        $saved = 0L
+        if (-not [long]::TryParse($old, [ref]$saved) -or $saved -lt 1) { $old = [string]$spec.Detected }
         $given = if ($spec.Value -gt 0) { [string]$spec.Value } else { '' }
         # In automation every resource must be explicit; do not silently allocate all hardware.
         if ($NonInteractive -and -not $given) { throw "Specify -$($spec.Key) explicitly in noninteractive mode." }
-        $text = Read-FrpText "$($spec.Key) (detected maximum $($spec.Limit))" $given $old -NonInteractive:$NonInteractive
+        $text = Read-FrpText "$($spec.Key) (detected $($spec.Detected))" $given $old -NonInteractive:$NonInteractive
         $parsed = 0L
-        if (-not [long]::TryParse($text, [ref]$parsed) -or $parsed -lt 1 -or $parsed -gt $spec.Limit) {
-            throw "$($spec.Key) must be an integer between 1 and $($spec.Limit)."
+        if (-not [long]::TryParse($text, [ref]$parsed) -or $parsed -lt 1) {
+            throw "$($spec.Key) must be a positive integer."
+        }
+        if ($spec.Key -eq 'DiskMiB' -and $parsed -gt ([long]::MaxValue -shr 10)) {
+            throw "The disk declaration must fit in a 64-bit integer after conversion to KiB."
         }
         $values[$spec.Key] = $parsed
     }

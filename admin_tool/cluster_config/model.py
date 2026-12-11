@@ -10,6 +10,8 @@ import re
 import socket
 import sys
 
+from .package_runtime import bundled_package_python
+
 DATA = Path(os.environ.get("PROGRAMDATA", str(Path.home()))) / "Yadof"
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 ASSIGNMENT = re.compile(r"^\s*([A-Za-z_][\w.]*)\s*=", re.I)
@@ -19,10 +21,22 @@ MACRO_FUNCTION = re.compile(r"\$[A-Za-z_]\w*\(")
 
 
 def default_python() -> str:
-    installed = Path(__file__).resolve().parents[2] / "yadof_env" / "Scripts" / "python.exe"
-    if installed.is_file():
+    installed = bundled_package_python()
+    if installed is not None:
         return str(installed)
     return str(Path(sys.executable).with_name("python.exe") if os.name == "nt" else Path(sys.executable))
+
+
+def _local_temp_drive(root: str) -> bool:
+    import ctypes
+    # DRIVE_FIXED and DRIVE_RAMDISK both provide a local job directory.
+    return ctypes.windll.kernel32.GetDriveTypeW(root) in (3, 6)
+
+
+def default_python_temp() -> str:
+    if os.name == "nt" and _local_temp_drive("R:\\") and Path("R:/").is_dir():
+        return "R:/Temp"
+    return str(DATA.parent / "YadofJobs" / "tmp")
 
 
 @dataclass
@@ -52,7 +66,7 @@ class Settings:
     disk_mb: int = 4096
     execute_dir: str = "D:/condor/execute"
     python_executable: str = field(default_factory=default_python)
-    python_temp_dir: str = str(DATA.parent / "YadofJobs" / "tmp")
+    python_temp_dir: str = field(default_factory=default_python_temp)
     timeout_enabled: bool = False
     timeout_seconds: int = 3600
     mode: str = "lan"
@@ -183,9 +197,8 @@ class Settings:
                for path in (temporary, *temporary.parents)):
             raise ValueError("Python 临时目录不能穿过符号链接或联接点")
         if os.name == "nt":
-            import ctypes
-            if ctypes.windll.kernel32.GetDriveTypeW(temporary.anchor) != 3:
-                raise ValueError("Python 临时目录必须位于本地固定磁盘")
+            if not _local_temp_drive(temporary.anchor):
+                raise ValueError("Python 临时目录必须位于本地固定磁盘或内存盘")
             protected = [Path(os.environ[key]).resolve() for key in ("WINDIR", "ProgramFiles") if key in os.environ]
             protected.append(DATA.resolve())
             if not temporary.resolve().is_relative_to(Path(self.execute_dir).resolve()):

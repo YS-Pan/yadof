@@ -76,9 +76,9 @@ reinstalled, rerun the relevant role script and select the adapter again.
 - Disk is entered in MiB and converted to KiB for HTCondor `DISK`.
 - The execute directory defaults to `R:\condor_execute` when no prior value exists.
 
-Script 4 rejects declarations larger than the detected logical CPU count, physical
-memory, or currently free space on the execute drive. It creates the execute
-directory and grants the Windows permissions required by HTCondor slot accounts.
+Script 4 accepts positive CPU, memory and disk declarations, including values
+above detected host capacity. It creates the execute directory and grants the
+Windows permissions required by HTCondor slot accounts.
 
 ## Verification
 

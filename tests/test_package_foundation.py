@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
 import os
 from pathlib import Path
 from pathlib import PurePosixPath
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -502,8 +504,10 @@ def test_package_metadata_and_source_resources() -> None:
         "torch>=2.4,<3",
         "botorch>=0.18,<0.19",
     ]
-    assert metadata["tool"]["hatch"]["version"]["path"] == "src/yadof/_version.py"
-    assert yadof.__version__ == "0.9.1"
+    version_path = metadata["tool"]["hatch"]["version"]["path"]
+    assert version_path == "src/yadof/_version.py"
+    assert yadof.__version__ == runpy.run_path(str(REPOSITORY_ROOT / version_path))["__version__"]
+    assert yadof.__version__ == importlib.metadata.version("yadof")
 
     assert read_documentation_entry("dev").startswith("# dev_doc README")
     assert read_documentation_entry("user").startswith(

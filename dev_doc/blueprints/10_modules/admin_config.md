@@ -12,12 +12,22 @@ selectable, except worker requires execution. LAN uses selected local IPv4 and a
 explicit manager endpoint. STCP uses shared ports, loopback private addresses and
 one common private-network name, with unique node ports and symmetric visitors.
 CCB is cleared. Runtime eviction owns PREEMPT, STARTD.PREEMPT and retirement policy.
+CPU, memory and disk declarations are positive integers and reflect the
+administrator's scheduling policy independently of detected host capacity.
 
 The Python tab defaults to the private interpreter beside the installed
-administrator entry. Old state JSON receives those defaults through Settings.
+administrator entry. It prefers `R:/Temp` on an available local R: drive and
+otherwise uses the ProgramData scratch directory. Old state JSON receives
+missing defaults through Settings and retains explicit scratch paths.
 Interpreter inspection runs the selected executable and reports its actual prefix,
 version and optional task dependencies. Work directories are validated separately
 from runtime directories.
+
+`package_runtime.py` invokes pip in the MSI's private Python independently of the
+job interpreter selected in the form. It accepts a package name and optional
+exact version, verifies version-qualified removals, and serializes changes to
+the prefix. The GUI reports completion through its Tk event queue. The window
+title uses the installed yadof version.
 
 `python_runtime.py` prepares the native STARTER Python verb and its machine-wide
 registry command. An existing .py ProgID keeps its Open action and receives the

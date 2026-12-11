@@ -5,6 +5,8 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from ..._shared.typography import UI_FONT_FAMILY, configure_tk_fonts
+
 
 BACKGROUND = "#f4f6fa"
 PANEL = "#ffffff"
@@ -21,14 +23,15 @@ def configure_styles(root: tk.Tk) -> None:
         style.theme_use("clam")
     except tk.TclError:
         pass
-    style.configure(".", font=("Segoe UI", 10), background=BACKGROUND)
+    configure_tk_fonts(root)
+    style.configure(".", font=(UI_FONT_FAMILY, 10), background=BACKGROUND)
     style.configure("TFrame", background=BACKGROUND)
     style.configure("Panel.TFrame", background=PANEL)
     style.configure(
         "Header.TLabel",
         background=BACKGROUND,
         foreground=TEXT,
-        font=("Segoe UI Semibold", 18),
+        font=(UI_FONT_FAMILY, 18, "bold"),
     )
     style.configure("Subtle.TLabel", background=BACKGROUND, foreground=MUTED)
     style.configure("Panel.TLabel", background=PANEL, foreground=TEXT)
@@ -36,7 +39,7 @@ def configure_styles(root: tk.Tk) -> None:
         "PanelTitle.TLabel",
         background=PANEL,
         foreground=TEXT,
-        font=("Segoe UI Semibold", 11),
+        font=(UI_FONT_FAMILY, 11, "bold"),
     )
     style.configure(
         "Accent.TButton",
@@ -57,7 +60,7 @@ def configure_styles(root: tk.Tk) -> None:
     style.configure(
         "Viewer.TNotebook.Tab",
         padding=(20, 10),
-        font=("Segoe UI Semibold", 10),
+        font=(UI_FONT_FAMILY, 10, "bold"),
         borderwidth=1,
     )
     style.map(

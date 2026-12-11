@@ -4,6 +4,7 @@ Windows 双击根目录的 `admin_config.pyw`，或在 MSI 安装后的开始菜
 **Yadof Cluster Configuration**。需要 Python 3.11+、Tk、psutil 和单独安装的
 HTCondor；FRP 模式还需要 frpc ≥ 0.64。窗口启动时请求管理员权限。
 管理员入口及其代码随 MSI、管理员 ZIP 分发，不属于 pip wheel 的用户命令。
+Windows 界面控件使用微软雅黑。
 
 上方显示 HTCondor 根配置、本机监听端口和连接方式。切换标签页只切换表单，实际
 连接方式由上方“局域网 / FRP / STCP”决定。点击“保存并应用”前不会改配置。
@@ -12,12 +13,14 @@ HTCondor；FRP 模式还需要 frpc ≥ 0.64。窗口启动时请求管理员权
 - **本机资源**：选择 manager、submit 或 worker。manager 运行 Collector、Negotiator、
   Schedd；submit 运行 Schedd；worker 执行任务。manager / submit 可另外启用执行资源。
   声明 CPU、内存 MiB、磁盘 MiB，选择本地固定磁盘上的非根 EXECUTE 工作目录。
-  数值不能超过逻辑 CPU、物理内存和磁盘可用空间；这些是调度资源声明。
+  三项数值必须为正整数。调度资源声明可以高于本机实测的 CPU、内存和可用磁盘容量。
   超时驱逐按本次作业的 `JobCurrentStartDate` 计算。启用时覆盖本机运行超时策略，
   禁用时关闭 `PREEMPT` 和 `STARTD.PREEMPT`。提交端是否重试作业由提交设置决定。
 - **Python 与权限** 标签页默认选择这份 Yadof 安装内的
   `yadof_env\Scripts\python.exe`，也可浏览选择其他 Python 3.10+ 环境。
   “检查解释器”显示所选环境的 Python、Yadof 和 PyAEDT 版本。
+  本机检测到可用的 R: 本地磁盘时，默认临时目录为 `R:/Temp`，否则使用
+  `%PROGRAMDATA%\YadofJobs\tmp`。已保存的显式路径优先。
   选择默认临时目录后，点击“应用 Python 与权限”即可单独保存并重启当前运行的
   HTCondor。其执行目录沿用当前生效的 `EXECUTE`。
   上方“保存并应用”会同时应用完整集群表单和 Python 配置。
@@ -69,6 +72,11 @@ STCP 密钥；密钥由原生 frpc TOML 保存。该目录及备份仅限当前�
 安装 MSI 后，从开始菜单打开 **Yadof Cluster Configuration**，进入
 **Python 与权限** 标签页，检查安装自带的 Python 并应用。每台执行节点分别配置本机
 安装路径，所需的 PyAEDT 等任务依赖装在该环境内。
+
+同一页面的包管理区始终操作当前 MSI 安装自带的 `yadof_env`。填写包名和可选的
+精确版本后，点击“安装”或“移除”。安装时版本留空使用 pip 的默认版本选择。
+移除时填写版本会先核对本机已装版本，留空则移除当前版本。`pip` 与 `yadof`
+随 MSI 维护。包管理操作独立于 HTCondor 配置。窗口标题显示当前安装的版本。
 
 绑定使用 HTCondor 的原生 `STARTER.OPEN_VERB_FOR_PY_FILES = Yadof`，
 在机器注册表的 `.py` 文件类型下注册专用的 `Shell\Yadof\Command`，

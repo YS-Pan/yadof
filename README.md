@@ -10,7 +10,7 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.1** ·
+**Source version 0.9.2** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
@@ -20,8 +20,9 @@ Python **3.10+** ·
 Version 0.9.0 lets the desktop GUI run local and fast evaluations directly, while
 keeping HTCondor controls available when that mode is selected. The desktop tools
 and offline Windows MSI retain their installed entry points.
-Source 0.9.1 adds a Python and permissions tab to the installed administrator GUI
-for configuring each execute node's interpreter and scratch access.
+Version 0.9.2 adds package installation and removal for the bundled Python to
+the administrator GUI. The optimization console and cluster configuration
+window display the installed version in their title bars.
 Upgrades from before 0.6 still require the [fast-workspace migration guide](user_doc/migration_0_6.md).
 
 ## Why yadof?
@@ -57,7 +58,7 @@ outputs pass through the current task's cost function.
 
 ## Try the starter task
 
-On Windows x64, download the MSI from the [0.9.1 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.1).
+On Windows x64, download the MSI from the [0.9.2 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.2).
 It installs the GUI, CLI and private Python dependencies; HTCondor, frp and solver
 packages are provisioned separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
@@ -67,7 +68,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.1-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.9.2-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 

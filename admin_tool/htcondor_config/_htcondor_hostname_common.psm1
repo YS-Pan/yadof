@@ -893,27 +893,13 @@ function Assert-ResourceValues {
     if ($DeclaredCpus -lt 1 -or $DeclaredMemoryMb -lt 1 -or $DeclaredDiskMb -lt 1) {
         throw "CPU, memory, and disk declarations must all be positive integers."
     }
+    if ($DeclaredDiskMb -gt ([int64]::MaxValue -shr 10)) {
+        throw "The disk declaration must fit in a 64-bit integer after conversion to KiB."
+    }
     $fullPath = [IO.Path]::GetFullPath($ExecuteDirectory)
     $root = [IO.Path]::GetPathRoot($fullPath)
-    if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) {
+    if ($root -notmatch '^[A-Za-z]:\\$' -or -not (Test-Path -LiteralPath $root -PathType Container)) {
         throw "The drive for the execute directory is unavailable: $root"
-    }
-
-    $computer = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-    $detectedCpus = [int]$computer.NumberOfLogicalProcessors
-    $detectedMemoryMb = [int64][Math]::Floor([double]$computer.TotalPhysicalMemory / 1MB)
-    if ($DeclaredCpus -gt $detectedCpus) {
-        throw "DeclaredCpus ($DeclaredCpus) exceeds detected logical CPUs ($detectedCpus)."
-    }
-    if ($DeclaredMemoryMb -gt $detectedMemoryMb) {
-        throw "DeclaredMemoryMb ($DeclaredMemoryMb) exceeds detected physical memory ($detectedMemoryMb MiB)."
-    }
-
-    $driveName = $root.TrimEnd("\").TrimEnd(":")
-    $drive = Get-PSDrive -Name $driveName -PSProvider FileSystem -ErrorAction Stop
-    $freeMb = [int64][Math]::Floor([double]$drive.Free / 1MB)
-    if ($DeclaredDiskMb -gt $freeMb) {
-        throw "DeclaredDiskMb ($DeclaredDiskMb) exceeds current free space ($freeMb MiB) on $root."
     }
     return $fullPath
 }

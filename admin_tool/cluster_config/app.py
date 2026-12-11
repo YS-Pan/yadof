@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import fields, replace
 from datetime import datetime
+from importlib.metadata import PackageNotFoundError, version as distribution_version
 import json
 import os
 from pathlib import Path
@@ -12,29 +13,43 @@ import subprocess
 import sys
 import threading
 
+from . import package_runtime
 from .model import DATA, Proxy, Settings, Visitor, default_python, read_frpc
 from .runtime import Backend, adapters
+
+
+GUI_FONT = "Microsoft YaHei"
 
 
 class AdminApp:
     def __init__(self, root, *, backend=None, poll=True):
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import font, ttk
         self.tk, self.ttk, self.root = tk, ttk, root
         self.backend = backend or Backend()
         self.events = queue.Queue()
         self.busy, self.poll_busy, self.closed = False, False, False
+        self.package_busy = False
         self.cfg = Settings()
         self.proxies, self.visitors = [], []
         self.vars = {}
         self.poll = poll
-        root.title("Yadof · 集群配置")
+        try:
+            title = f"Yadof {distribution_version('yadof')} · 集群配置"
+        except PackageNotFoundError:
+            title = "Yadof · 集群配置"
+        root.title(title)
         root.geometry("1140x900")
         root.minsize(960, 800)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        style = ttk.Style()
+        style = ttk.Style(root)
         if "vista" in style.theme_names():
             style.theme_use("vista")
+        for name in font.names(root):
+            if name.startswith("Tk"):
+                font.nametofont(name, root=root).configure(family=GUI_FONT)
+        root.option_add("*Menu.font", "TkMenuFont")
+        root.option_add("*TCombobox*Listbox.font", "TkTextFont")
         shell = ttk.Frame(root, padding=12)
         shell.pack(fill="both", expand=True)
         head = ttk.LabelFrame(shell, text="HTCondor", padding=8)
@@ -80,7 +95,7 @@ class AdminApp:
         self.status_table.configure(yscrollcommand=vertical.set)
         monitor.columnconfigure(0, weight=1)
         monitor.rowconfigure(0, weight=1)
-        self.address = tk.Text(shell, height=3, wrap="word", font=("Consolas", 9), relief="flat")
+        self.address = tk.Text(shell, height=3, wrap="word", font=(GUI_FONT, 9), relief="flat")
         self.address.pack(fill="x", pady=(6, 0))
         self.address.insert("1.0", "本机广告连接地址：等待刷新")
         self.address.configure(state="disabled")
@@ -153,22 +168,71 @@ class AdminApp:
         self.python_check_button.pack(side="left", padx=8)
         self.python_status = self.tk.StringVar(value="尚未检查")
         ttk.Label(frame, textvariable=self.python_status, wraplength=900).grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=6)
+            row=2, column=0, columnspan=3, sticky="w", pady=3)
         self.entry(frame, "默认临时目录", "python_temp_dir", 3, browse="directory")
-        permissions = ttk.LabelFrame(frame, text="保存时配置本机 Users 组的作业权限", padding=10)
-        permissions.grid(row=4, column=0, columnspan=3, sticky="ew", pady=10)
+        permissions = ttk.LabelFrame(frame, text="保存时配置本机 Users 组的作业权限", padding=6)
+        permissions.grid(row=4, column=0, columnspan=3, sticky="ew", pady=6)
         for row, (directory, rights) in enumerate((
             ("Python 环境", "读取、执行，子目录和文件继承"),
             ("上级目录", "穿越目录"),
             ("EXECUTE 和临时目录", "创建、写入、修改和删除文件"),
         )):
-            ttk.Label(permissions, text=directory).grid(row=row, column=0, sticky="w", padx=(0, 30), pady=3)
-            ttk.Label(permissions, text=rights).grid(row=row, column=1, sticky="w", pady=3)
+            ttk.Label(permissions, text=directory).grid(row=row, column=0, sticky="w", padx=(0, 30), pady=2)
+            ttk.Label(permissions, text=rights).grid(row=row, column=1, sticky="w", pady=2)
         ttk.Label(frame, text="Users 组包含 HTCondor 的 condor-slot 作业账号。启用本机执行资源后，保存时应用 Python 绑定和权限。\n"
                   "任务显式指定的 TEMP / TMP 优先于默认临时目录。", foreground="#666666", wraplength=1000).grid(
-            row=5, column=0, columnspan=3, sticky="w", pady=6)
+            row=5, column=0, columnspan=3, sticky="w", pady=3)
         self.python_apply_button = ttk.Button(frame, text="应用 Python 与权限（重启 HTCondor）", command=self.apply_python)
-        self.python_apply_button.grid(row=6, column=0, columnspan=3, sticky="w", pady=8)
+        self.python_apply_button.grid(row=6, column=0, columnspan=3, sticky="w", pady=5)
+        self.build_packages(frame)
+
+    def build_packages(self, frame):
+        ttk = self.ttk
+        packages = ttk.LabelFrame(frame, text="管理安装自带的 Python 软件包", padding=8)
+        packages.grid(row=7, column=0, columnspan=3, sticky="ew")
+        self.package_python = package_runtime.bundled_package_python()
+        if self.package_python is None:
+            target = "请从 MSI 安装后的开始菜单打开此界面，以管理软件包。"
+        else:
+            target = f"目标解释器：{self.package_python}"
+        ttk.Label(packages, text=target, wraplength=870).pack(anchor="w")
+        inputs = ttk.Frame(packages)
+        inputs.pack(anchor="w", pady=4)
+        self.package_name = self.tk.StringVar()
+        self.package_version = self.tk.StringVar()
+        ttk.Label(inputs, text="软件包名").pack(side="left")
+        name = ttk.Entry(inputs, textvariable=self.package_name, width=26)
+        name.pack(side="left", padx=(6, 12))
+        ttk.Label(inputs, text="版本（可选）").pack(side="left")
+        version_input = ttk.Entry(inputs, textvariable=self.package_version, width=16)
+        version_input.pack(side="left", padx=6)
+        self.package_install_button = ttk.Button(inputs, text="安装", command=lambda: self.manage_package("install"))
+        self.package_install_button.pack(side="left", padx=3)
+        self.package_remove_button = ttk.Button(inputs, text="卸载", command=lambda: self.manage_package("remove"))
+        self.package_remove_button.pack(side="left", padx=3)
+        self.package_controls = (name, version_input, self.package_install_button, self.package_remove_button)
+        if self.package_python is None:
+            for control in self.package_controls:
+                control.configure(state="disabled")
+        self.package_status = self.tk.StringVar()
+        ttk.Label(packages, textvariable=self.package_status, wraplength=870).pack(anchor="w")
+
+    def manage_package(self, action):
+        if self.busy or self.package_busy or self.package_python is None:
+            return
+        name = self.package_name.get()
+        version = self.package_version.get() or None
+        self.package_busy = True
+        self.set_action_states()
+        self.package_status.set("正在安装软件包…" if action == "install" else "正在卸载软件包…")
+        self.worker("package", lambda: package_runtime.manage_package(action, name, version))
+
+    def set_action_states(self):
+        blocked = self.busy or self.package_busy
+        for button in (self.save_button, self.leave_button, self.python_apply_button):
+            button.configure(state="disabled" if blocked else "normal")
+        for control in self.package_controls:
+            control.configure(state="disabled" if blocked or self.package_python is None else "normal")
 
     def check_python(self):
         if self.busy:
@@ -180,7 +244,7 @@ class AdminApp:
 
     def apply_python(self):
         from tkinter import messagebox
-        if self.busy:
+        if self.busy or self.package_busy:
             return
         cfg = replace(self.cfg, root_config=self.var("root_config").get(),
                       python_executable=self.var("python_executable").get(),
@@ -349,7 +413,7 @@ class AdminApp:
 
     def save(self):
         from tkinter import messagebox
-        if self.busy:
+        if self.busy or self.package_busy:
             return
         try:
             cfg = self.get_settings()
@@ -361,7 +425,7 @@ class AdminApp:
 
     def leave(self):
         from tkinter import messagebox
-        if self.busy:
+        if self.busy or self.package_busy:
             return
         if messagebox.askyesno("退出所有集群", "将停止并禁用本机 HTCondor 和 Yadof 管理的 FRP 启动任务，运行中的本机作业会中断。继续？", parent=self.root):
             # Use the last applied state, independent of unfinished form edits.
@@ -369,10 +433,8 @@ class AdminApp:
 
     def apply(self, cfg, detached=False, python_only=False):
         self.busy = True
-        self.save_button.configure(state="disabled")
-        self.leave_button.configure(state="disabled")
+        self.set_action_states()
         self.python_check_button.configure(state="disabled")
-        self.python_apply_button.configure(state="disabled")
         self.status.set("正在校验、备份并应用配置…")
         def run():
             result = self.backend.apply(cfg, detached=detached, python_only=python_only)
@@ -390,12 +452,19 @@ class AdminApp:
                 break
             if kind == "snapshot":
                 self.poll_busy = False
+            if kind == "package":
+                self.package_busy = False
+                self.set_action_states()
+                if error is None:
+                    self.package_status.set(value)
+                else:
+                    self.package_status.set("软件包操作失败")
+                    messagebox.showerror("软件包操作失败", error, parent=self.root)
+                continue
             if kind == "apply":
                 self.busy = False
-                self.save_button.configure(state="normal")
-                self.leave_button.configure(state="normal")
+                self.set_action_states()
                 self.python_check_button.configure(state="normal")
-                self.python_apply_button.configure(state="normal")
             if kind == "python":
                 self.python_check_button.configure(state="normal")
             if error:
@@ -434,6 +503,9 @@ class AdminApp:
 
     def close(self):
         from tkinter import messagebox
+        if self.package_busy:
+            messagebox.showinfo("正在管理软件包", "请等待软件包操作完成后关闭。", parent=self.root)
+            return
         if self.busy:
             messagebox.showinfo("正在应用", "请等待应用或回滚结束后关闭。", parent=self.root)
             return
