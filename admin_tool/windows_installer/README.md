@@ -166,7 +166,12 @@ against its release digest.
 
 After acceptance, `release_metadata.py` packages administrator sources, runtime
 evidence and SHA-256 checksums. Only then does the workflow create a draft for
-the exact source commit, upload every artifact, and publish the release. It
-refuses to replace an already published release or reuse another commit's draft.
+the exact source commit. `publish_release.ps1` locates drafts in the authenticated
+release list. It uses the numeric release ID for uploads and publication because
+lookup by tag may fail for a draft. It verifies each asset's SHA-256 against the
+local build and can resume a partial upload for the same commit. It refuses to
+replace a published release or reuse another commit's draft.
+If publication fails, the run keeps the verified `dist/` files as the
+`verified-release` Actions artifact for one day to allow recovery.
 The reference release and compiler hashes are pinned in the workflow; changing
 the runtime reference requires reviewing and updating those pins explicitly.

@@ -83,6 +83,11 @@ benchmarks, credentials and concrete tasks. It changes neither worker identity n
 the direct-workflow distributed contract. Build/acceptance procedures and exact
 versions belong in the administrator guide, not in core runtime APIs.
 
+After isolated MSI acceptance, release automation identifies the exact unpublished
+tag and commit in the authenticated release list or creates a draft. Upload and
+publish by numeric ID. Verify remote asset digests against local files before
+publishing. A retry can reuse a matching draft with partially uploaded assets.
+
 ## Workspace contract
 
 `WorkspaceContext` is an immutable absolute value containing root, config, fixed

@@ -81,19 +81,13 @@ jobs:
           python admin_tool/windows_installer/release_metadata.py --acceptance temp/q --dist dist
           if ($LASTEXITCODE -ne 0) { throw 'Release evidence generation failed' }
       - name: Upload verified artifacts and publish
-        run: |
-          $tag = "v$env:YADOF_VERSION"
-          $existingJson = gh api "repos/$env:GH_REPO/releases/tags/$tag" 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            $existing = $existingJson | ConvertFrom-Json
-            if (-not $existing.draft) { throw 'This release is already published; refusing to replace it' }
-            if ($existing.target_commitish -ne $env:GITHUB_SHA) { throw 'The existing draft belongs to another commit' }
-          } else {
-            gh release create $tag --target $env:GITHUB_SHA --title "Yadof $env:YADOF_VERSION" --notes-file temp/q/release-notes.md --draft
-            if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
-          }
-          $assets = @(Get-ChildItem dist -File | ForEach-Object { $_.FullName })
-          gh release upload $tag @assets --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
-          gh release edit $tag --draft=false --latest=true
-          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
+        id: publish
+        run: ./admin_tool/windows_installer/publish_release.ps1
+      - name: Preserve accepted files if publication fails
+        if: failure() && steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-release
+          path: dist/*
+          retention-days: 1
+          compression-level: 0
