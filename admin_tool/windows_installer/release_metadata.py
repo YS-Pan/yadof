@@ -52,17 +52,25 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''## 修复工作区清空失败
+    notes = f'''## 配置 HTCondor 作业回传文件
 
-历史样本包含不同数量的 rawData 文件时，「清空 workspace」和 `yadof history clear` 现在都能正常清理。清理会等待后台训练和错误记录写入结束，跳过模型恢复。正常训练仍会校验数据格式。
+在工作区 `config.py` 中用 `HTCONDOR_RETURN_FILES` 指定额外回传的文件。新建工作区默认写入 `HTCONDOR_RETURN_FILES = ("*.py",)`，已有工作区未设置时也采用此默认值。
 
-升级后可以在原工作区重试。请先停止优化并确认清理范围。GUI 会删除整个 recorded_data 目录内的文件，命令行会保留其中的其他文件。两种方式都保留任务定义和配置。
+要同时取回每个个体仿真后保存的 AEDT 工程，可这样设置
+
+```python
+HTCONDOR_RETURN_FILES = ("*.py", "*.aedt")
+```
+
+worker 在清理回调结束后按 Windows 风格的 `*` 和 `?` 匹配文件，忽略大小写。也可以指定子目录或整个文件夹。匹配的文件按相对路径写回对应的 `jobs/<job>/`，源模板保持不变。请确保仿真脚本在清理结束前保存工程。
+
+设为 `()` 可关闭额外回传。`rawData.zip`、`individual_metadata.json` 和 `batch.log` 始终按原流程回传。
 
 ## Windows 安装
 
 Windows x64 MSI 随附已审计的 CPython 3.11.15 和锁定版本的 pip。隔离安装、包管理、通用任务、修复、升级和卸载的验证报告与 SHA-256 随资产发布。
 
-源码提交：`{commit}`。
+本次发布对应提交 `{commit}`。
 '''
     (work / "release-notes.md").write_text(notes, encoding="utf-8")
     print(f"Release metadata ready: {version}")

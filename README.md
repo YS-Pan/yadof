@@ -10,16 +10,16 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.3** ·
+**Source version 0.9.4** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
 [Examples](examples/README.md) ·
 [Benchmark results](#compare-optimization-programs)
 
-Version 0.9.3 fixes workspace cleanup when older evaluations have different
-numbers of rawData files. The GUI and `yadof history clear` now wait for pending
-training writes without trying to reload a surrogate model.
+Version 0.9.4 lets you choose [which files distributed jobs return](user_doc/config_and_run.md#files-returned-by-distributed-jobs).
+The default is `HTCONDOR_RETURN_FILES = ("*.py",)`. Add `"*.aedt"` in the
+workspace `config.py` to retrieve each worker's saved project alongside rawData.
 Upgrades from before 0.6 still require the [fast-workspace migration guide](user_doc/migration_0_6.md).
 
 ## Why yadof?
@@ -55,7 +55,7 @@ outputs pass through the current task's cost function.
 
 ## Try the starter task
 
-On Windows x64, download the MSI from the [0.9.3 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.3).
+On Windows x64, download the MSI from the [0.9.4 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.4).
 It installs the GUI, CLI and private Python dependencies; HTCondor, frp and solver
 packages are provisioned separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
@@ -65,7 +65,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.3-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.9.4-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 
