@@ -164,6 +164,7 @@ for separately authorized real adapter smoke or performance work.
   conflict/launch/CLI failure handling, default-No full-reset confirmation,
   initialization/startup/running/stopping/view/clear exclusion, reset success/failure controls,
   configured deletion paths, campaign-lock ownership through deletion and failure,
+  both clear modes with mixed rawData counts, pending failure metadata at reset,
   external-path refusal, nested junction isolation and preservation of task sources,
   independent queue removal via `condor_rm -all` without workspace/process mutation,
   duplicate-request blocking and success/error control recovery, and slot `JobId`

@@ -1,10 +1,16 @@
 """Confirmed full-workspace reset and destructive-operation isolation."""
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path
 import subprocess
+import threading
 
+import numpy as np
 import pytest
 
+from yadof.config import load_config
+from yadof.job_template import RAWDATA_SCHEMA_VERSION, NamedRawDataItem
+from yadof.recorded_data import get_surrogate_training_data, record_job_result
 from yadof.recorded_data.campaign_lock import CampaignActiveError, CampaignLock
 from yadof.tools.yadof_tools._shared import history
 from yadof.workspace.init import init_workspace
@@ -60,6 +66,68 @@ def test_full_clear_requires_confirmation(workspace):
     with pytest.raises(history.HistoryClearConfirmationRequired):
         history.clear_history(workspace, all_recorded_data=True)
     assert not (workspace / ".yadof/campaign.lock").exists()
+
+
+@pytest.mark.parametrize("full_reset", (False, True))
+def test_clear_accepts_history_with_different_rawdata_counts(workspace, full_reset):
+    pytest.importorskip("torch")
+    context = load_config(workspace).workspace
+    context.surrogate_checkpoint_dir.mkdir(parents=True)
+
+    def item(name):
+        return NamedRawDataItem(f"{name}.npz", {
+            "values": np.asarray(0.25),
+            "metadata": {"schema_version": RAWDATA_SCHEMA_VERSION, "shape": [], "rawdata_name": name},
+        })
+
+    record_job_result(workspace, "before", (0.25,), (item("response"),))
+    record_job_result(workspace, "after", (0.5,), (item("response"), item("extra")))
+    samples = get_surrogate_training_data(workspace)["raw_data"]
+    assert sorted(map(len, samples)) == [1, 2]
+    extra = context.recorded_data_dir / "notes.txt"
+    extra.write_text("user notes", encoding="utf-8")
+
+    history.clear_history(workspace, confirm=True, all_recorded_data=full_reset)
+
+    assert not context.surrogate_checkpoint_dir.exists()
+    assert not (context.recorded_data_dir / "segments").exists()
+    assert extra.exists() == (not full_reset)
+    assert (workspace / ".yadof/workspace.json").is_file()
+
+
+def test_clear_waits_for_failed_training_metadata_without_recovery(workspace, monkeypatch):
+    pytest.importorskip("torch")
+    from yadof.surrogate.conditional_inr import runtime, scheduler
+
+    finish_training = threading.Event()
+    writing = threading.Event()
+    finish_writing = threading.Event()
+    record_failure = scheduler.surrogate_metadata.record_training_failure
+
+    def fail_training(*args, **kwargs):
+        assert finish_training.wait(5)
+        raise ValueError("training failed")
+
+    def delayed_failure(*args, **kwargs):
+        writing.set()
+        assert finish_writing.wait(5)
+        return record_failure(*args, **kwargs)
+
+    monkeypatch.setattr(runtime, "train_with_config", fail_training)
+    monkeypatch.setattr(scheduler.surrogate_metadata, "record_training_failure", delayed_failure)
+    scheduler.start_training(workspace, generation_index=4)
+    finish_training.set()
+    assert writing.wait(5)
+    monkeypatch.setattr(runtime, "latest_state_generation", lambda *a, **kw: pytest.fail("recovery"))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        clearing = executor.submit(history.clear_history, workspace, confirm=True, all_recorded_data=True)
+        try:
+            with pytest.raises(TimeoutError):
+                clearing.result(timeout=0.2)
+        finally:
+            finish_writing.set()
+        clearing.result(timeout=5)
+    assert not tuple((workspace / "recorded_data").iterdir())
 
 
 def test_full_clear_rejects_external_target_before_any_deletion(workspace):

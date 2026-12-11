@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 import threading
@@ -20,6 +21,7 @@ WorkspaceLike = WorkspaceContext | str | Path
 class _WorkspaceSchedule:
     pending: Future | None = None
     pending_generation: int | None = None
+    finalized: threading.Event | None = None
     last_completed_generation: int | None = None
     last_error: str = ""
     settings: ConditionalINRSettings = DEFAULT_CONDITIONAL_INR_SETTINGS
@@ -161,9 +163,10 @@ def start_training(
         )
         schedule.pending = future
         schedule.pending_generation = generation
+        finalized = schedule.finalized = threading.Event()
         future.add_done_callback(
-            lambda completed, *, state_key=key, selected=config, selected_generation=generation, owned=owned_snapshot: _training_done_owned(
-                state_key, selected, selected_generation, completed, owned
+            lambda completed: _training_done_owned(
+                key, config, generation, completed, owned_snapshot, finalized
             )
         )
         return _status_locked(
@@ -251,22 +254,27 @@ def deactivate_workspace(
 ) -> TrainingScheduleStatus:
     """Finish and release one active strategy's in-memory surrogate state.
 
-    Published checkpoint artifacts are deliberately retained so that selecting
-    the same semantic strategy later can recover its component state.
+    Report only scheduler diagnostics. Recovering a checkpoint here would read
+    and interpret the very history that a workspace reset is about to delete.
     """
 
     config = load_config(workspace)
     key = runtime.workspace_state_key(config)
-    status = wait_for_pending_training(config.workspace, _settings=_settings)
     with _LOCK:
-        _SCHEDULES.pop(key, None)
+        schedule = _SCHEDULES.get(key)
+        generation = schedule.pending_generation if schedule else None
+        finalized = schedule.finalized if schedule else None
+    # Future.result() can return before the failure metadata callback finishes.
+    if finalized is not None:
+        finalized.wait()
+    with _LOCK:
+        schedule = _SCHEDULES.pop(key, None)
     runtime.reset_workspace_state(config.workspace)
     return TrainingScheduleStatus(
         action="deactivated",
-        generation_index=status.generation_index,
-        pending_generation_index=None,
-        latest_completed_generation_index=status.latest_completed_generation_index,
-        error=status.error,
+        generation_index=generation,
+        latest_completed_generation_index=schedule.last_completed_generation if schedule else None,
+        error=schedule.last_error if schedule else "",
     )
 
 
@@ -351,11 +359,13 @@ def _training_done_owned(
     generation_index: int,
     future: Future,
     owned_snapshot,
+    finalized: threading.Event,
 ) -> None:
     try:
-        _training_done(key, config, generation_index, future)
+        with closing(owned_snapshot):
+            _training_done(key, config, generation_index, future)
     finally:
-        owned_snapshot.close()
+        finalized.set()
 
 
 def _training_done(

@@ -129,7 +129,8 @@
   to the installed `init` CLI in the GUI's environment for that directory.
   Initialization owns starter publication, workspace identity and no-overwrite rules.
   A confirmed workspace reset preserves task definitions and identity while clearing
-  evidence, optimization resume state and derived model state. It holds the same
+  evidence, optimization resume state and derived model state. Pending training
+  and its metadata writes finish without recovering a model from history. It holds the same
   workspace campaign lock throughout mutation so a new campaign cannot race cleanup.
   Integrated viewer subtrees own their detailed developer documentation.
 - The optional AEDT parameter GUI selects an explicit project file rather than a

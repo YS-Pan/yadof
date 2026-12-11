@@ -14,9 +14,9 @@
   workspace config and reject workspace-root or filesystem-anchor targets.
 - Refuse to traverse directory symlinks or Windows junctions as real runtime
   directories.
-- Deactivate the active strategy's surrogate component, waiting for pending work
-  and releasing memory before deleting all retained derived checkpoint and active
-  optimization-state namespaces.
+- Drain pending surrogate work and release memory before deleting all retained
+  checkpoint and active optimization-state namespaces. Clearing must work even
+  when historical rawData samples cannot form one training dataset.
 - Acquire and hold the campaign OS lock through deactivation, deletion, and empty
   directory recreation; release it even on failure. An inactivity probe alone is
   insufficient because another campaign could start after the probe.

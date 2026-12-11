@@ -11,8 +11,11 @@
   workspace-configurable non-negative bound.
 - Track pending and latest completed training generations.
 - Record failure metadata when blocking or background training fails.
-- `deactivate_workspace()` waits for the active strategy task, removes scheduler
-  diagnostics and in-memory model references, and never deletes checkpoints.
+- `deactivate_workspace()` waits outside the scheduler lock for the active task's
+  completion callback, including failure metadata and snapshot cleanup. It reports
+  generations and errors known to this scheduler, releases in-memory state and
+  leaves checkpoint files untouched. It must never recover a model or reinterpret
+  recorded samples to report deactivation status.
 
 ## I/O Format
 - Public status is `TrainingScheduleStatus(action, generation_index, pending_generation_index, latest_completed_generation_index, error)`.

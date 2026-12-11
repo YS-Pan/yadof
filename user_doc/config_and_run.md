@@ -464,7 +464,10 @@ all jobs, the entire configured `recorded_data/` directory's contents (including
 metadata, surrogate training events, and any extra files placed there), all retained
 surrogate checkpoints, and `.yadof/optimization/` resume state. Configuration, task
 sources, models in `job_template/`, the workspace marker, and general tool outputs
-are preserved. Jobs and recorded-data directories are recreated empty; the start
+are preserved. Both GUI reset and CLI `history clear` can clear older results
+with different numbers of rawData files. Neither operation needs to load a
+surrogate checkpoint or assemble a training dataset. After a GUI reset, the
+jobs and recorded-data directories are recreated empty and the start
 generation resets to `0` and the progress bar resets after successful cleanup.
 Deletion cannot be undone. If deletion fails partway, inspect the reported error
 and retry after resolving it; the GUI does not report success or reset the start
