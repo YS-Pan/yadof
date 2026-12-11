@@ -52,13 +52,13 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''## 安装和集群配置
+    notes = f'''## 修复工作区清空失败
 
-- 在「Python 与权限」页输入包名和可选版本，即可安装或移除当前 MSI 自带的 Python 包。填写版本后，移除只在已装版本匹配时执行。
-- 有可用的本地 R: 盘时，作业默认临时目录是 `R:/Temp`。其他计算机继续使用 `%PROGRAMDATA%\\YadofJobs\\tmp`，已保存的路径优先。
-- 允许将调度用的 CPU、内存和磁盘声明为高于本机实测容量的正整数。
-- GUI 主窗口的标题栏显示当前安装的 yadof 版本。
-- Windows GUI 控件和内嵌图表使用微软雅黑。
+历史样本包含不同数量的 rawData 文件时，「清空 workspace」和 `yadof history clear` 现在都能正常清理。清理会等待后台训练和错误记录写入结束，跳过模型恢复。正常训练仍会校验数据格式。
+
+升级后可以在原工作区重试。请先停止优化并确认清理范围。GUI 会删除整个 recorded_data 目录内的文件，命令行会保留其中的其他文件。两种方式都保留任务定义和配置。
+
+## Windows 安装
 
 Windows x64 MSI 随附已审计的 CPython 3.11.15 和锁定版本的 pip。隔离安装、包管理、通用任务、修复、升级和卸载的验证报告与 SHA-256 随资产发布。
 
