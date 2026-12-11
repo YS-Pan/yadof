@@ -413,11 +413,19 @@ state; the viewer reports that no compatible active checkpoints exist.
 The Windows distributed submit contract runs `workflow.py` directly with
 `transfer_executable=True`, `load_profile=True`, and `run_as_owner=False`. Input
 transfer contains the task/job files and `worker_misc.py`, never a yadof runtime
-package. Output transfer returns `rawData.zip`, `individual_metadata.json`, and
-`batch.log`; it does not return `rawData/`. The worker preserves a simulator-created
-`batch.log` or creates an empty placeholder after task cleanup when none was produced,
-so ordinary workflow success and task errors still provide every explicitly listed
-output. Missing, nested, or malformed zip contents become per-individual diagnostics.
+package. On workflow exit, HTCondor returns `rawData.zip`, `individual_metadata.json`,
+`batch.log` and every file prepared from `job_template/`, including `workflow.py`,
+the assigned `parameters_constraints.py`, models and nested assets. Each file
+replaces its copy in the individual's job directory at the same relative path.
+The source template stays unchanged. A simulator-created `batch.log` is preserved.
+The worker supplies an empty log when the simulator produced none.
+
+For example, open `jobs/<job>/model.aedt` after collection to inspect the project
+saved by that worker. Save changes at the original job-relative path before exit.
+Deleting or renaming a required file can put the job on hold. New solver scratch
+files and results directories are outside the template return list. Allow for
+the transfer time of large models. Only flat `.npz` files travel in `rawData.zip`.
+Missing, nested, or malformed zip contents become per-individual diagnostics.
 
 ## History and tools
 

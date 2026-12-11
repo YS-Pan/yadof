@@ -59,11 +59,12 @@ already observed by the backend remains completed evidence.
   coordinator's cost interpreter. Later preparation can overlap committed-result
   interpretation without cyclic waiting. Process-tree cleanup and job diagnostics
   remain local backend responsibilities.
-- **Distributed:** the submit host prepares the same logical job, HTCondor executes
-  it under administrator policy, and returned evidence is restored and validated
-  before entering the common finalizer. The copied worker lifecycle ensures a
-  top-level `batch.log` exists after task cleanup, preserving any simulator log or
-  creating an empty file when none was produced.
+- **Distributed:** the submit host prepares the same logical job. HTCondor executes
+  it under administrator policy and returns the prepared template files to their
+  original per-job paths. Collection waits for transfer completion or a terminal
+  event, then restores and validates evidence before entering the common finalizer.
+  The copied worker lifecycle ensures a top-level `batch.log` exists after task
+  cleanup, preserving any simulator log or creating an empty file when needed.
 
 Backend-specific resource observations may inform later concurrency, requests, or
 timeouts, but do not alter evidence meaning.

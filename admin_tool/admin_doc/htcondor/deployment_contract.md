@@ -72,8 +72,14 @@ getenv = False
 environment = "USERPROFILE=._home HOME=._home APPDATA=._appdata LOCALAPPDATA=._localappdata TEMP=._tmp TMP=._tmp ..."
 load_profile = True
 run_as_owner = False
-transfer_output_files = rawData.zip,individual_metadata.json,batch.log
+preserve_relative_paths = True
+transfer_output_files = rawData.zip,individual_metadata.json,batch.log,workflow.py,evaluation.py,parameters_constraints.py
 ```
+
+The example shows the starter task. Yadof builds the output list from the
+prepared job and includes every template file, including models and nested
+assets at their original relative paths. The package worker helper and sandbox
+directories are input-only. Each transfer targets the corresponding job directory.
 
 The environment string may also carry task runtime settings such as
 `YADOF_HFSS_JOB_CPUCORE`, `YADOF_HFSS_PARALLEL_TASKS`, and
@@ -88,8 +94,8 @@ Each execute workstation should be configured so its slot users can:
 - read installed Python, PyAEDT, and simulator dependencies;
 - write the HTCondor execute scratch directory;
 - load enough Windows profile and system environment state for AEDT/PyAEDT startup;
-- create and return required job-local `rawData.zip`, `individual_metadata.json`,
-  and `batch.log` through the explicit output list. The copied worker creates an
+- return all prepared template files and create the required job-local
+  `rawData.zip`, `individual_metadata.json` and `batch.log`. The copied worker creates an
   empty `batch.log` after task cleanup if the simulator did not produce it. The zip
   contains direct `.npz` members and HTCondor does not return `rawData/`.
 

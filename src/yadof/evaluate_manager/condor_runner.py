@@ -36,6 +36,7 @@ from .config import (
     htcondor_run_as_owner,
     htcondor_submit_exe,
 )
+from .job_files import PACKAGE_WORKER_FILES
 from .job_result import (
     base_metadata,
     now_text,
@@ -82,12 +83,16 @@ _TERMINAL_LOG_MARKERS = {
     "removed": "Job was removed",
 }
 _EXECUTION_STOP_EVENT_CODES = {"004", "005", "009", "012"}
+_OUTPUT_TRANSFER_FINISHED = "Finished transferring output files"
 _EXECUTION_STOP_MARKERS = (
     "Job was evicted",
     "Job terminated",
     "Job was held",
     "Job was aborted",
     "Job was removed",
+    "Entered queue to transfer output files",
+    "Started transferring output files",
+    _OUTPUT_TRANSFER_FINISHED,
 )
 _SUBMIT_ARTIFACTS = {
     CONDOR_SUBMIT_FILE_NAME,
@@ -251,11 +256,7 @@ def run_condor_jobs(
         completed_now = 0
         for job_name, submission in list(pending.items()):
             terminal_reason = terminal_log_reason(submission.job.directory)
-            individual_metadata = read_individual_metadata(submission.job.directory)
-            outputs_ready = _job_local_outputs_ready(
-                submission.job.directory, individual_metadata
-            )
-            if terminal_reason is None and not outputs_ready:
+            if terminal_reason is None:
                 timeout_metadata = _yadof_execution_timeout_metadata(submission)
                 if timeout_metadata is None:
                     continue
@@ -439,12 +440,7 @@ def run_condor_jobs(
     for job_name, submission in list(pending.items()):
         if cancellation_requested:
             terminal_reason = terminal_log_reason(submission.job.directory)
-            individual_metadata = read_individual_metadata(submission.job.directory)
-            outputs_ready = _job_local_outputs_ready(
-                submission.job.directory,
-                individual_metadata,
-            )
-            if terminal_reason is not None or outputs_ready:
+            if terminal_reason is not None:
                 try:
                     result = collect_condor_result(
                         effective.workspace,
@@ -638,6 +634,7 @@ def write_condor_submit_file(
     inputs = transfer_input_files(
         job.directory, executable_name=WORKFLOW_SCRIPT_NAME
     )
+    outputs = _transfer_output_files(job.directory, inputs)
     requirements = htcondor_requirements(effective).strip()
     submit_environment = condor_environment_string(effective)
     lines: list[str] = [
@@ -658,8 +655,8 @@ def write_condor_submit_file(
             "should_transfer_files = YES",
             "when_to_transfer_output = ON_EXIT",
             "transfer_executable = True",
-            f"transfer_output_files = {RAW_DATA_TRANSFER_ZIP_NAME},"
-            f"{INDIVIDUAL_METADATA_FILE_NAME},{_BATCH_LOG_FILE_NAME}",
+            "preserve_relative_paths = True",
+            f"transfer_output_files = {','.join(outputs)}",
         ]
     )
     if inputs:
@@ -694,6 +691,37 @@ def transfer_input_files(job_dir: Path, *, executable_name: str) -> tuple[str, .
             continue
         files.append(_quote_submit_atom(path.name))
     return tuple(files)
+
+
+def _transfer_output_files(job_dir: Path, inputs: Sequence[str]) -> tuple[str, ...]:
+    """Return the prepared task files at their original job-relative paths."""
+
+    # The executable travels separately from transfer_input_files. Enumerate
+    # files before execution so new solver scratch under a model directory
+    # cannot become part of the return payload.
+    outputs = [
+        RAW_DATA_TRANSFER_ZIP_NAME,
+        INDIVIDUAL_METADATA_FILE_NAME,
+        _BATCH_LOG_FILE_NAME,
+        WORKFLOW_SCRIPT_NAME,
+    ]
+    for name in inputs:
+        if (
+            name in PACKAGE_WORKER_FILES
+            or name in _SANDBOX_ENV_DIRS
+            or name == _BATCH_LOG_FILE_NAME
+        ):
+            continue
+        path = job_dir / name
+        if path.is_dir():
+            outputs.extend(
+                _quote_submit_atom(child.relative_to(job_dir).as_posix())
+                for child in sorted(path.rglob("*"))
+                if child.is_file()
+            )
+        else:
+            outputs.append(name)
+    return tuple(outputs)
 
 
 def prepare_sandbox_env_dirs(job_dir: Path) -> None:
@@ -734,6 +762,12 @@ def terminal_log_reason(job_dir: Path) -> str | None:
     for reason, marker in _TERMINAL_LOG_MARKERS.items():
         if marker in text:
             return reason
+    # The submit host already has template copies. Metadata and rawData can
+    # arrive while HTCondor is still overwriting a large model.
+    if _OUTPUT_TRANSFER_FINISHED in text:
+        status = str(read_individual_metadata(job_dir).get("status", "")).strip().lower()
+        if status in {"done", "error"} and _rawdata_transfer_zip_is_readable(job_dir):
+            return "output_transferred"
     return None
 
 
@@ -1342,24 +1376,6 @@ def _flat_rawdata_zip_members(archive) -> tuple[object, ...]:
             raise ValueError(f"archive contains duplicate member name: {name!r}")
         names.add(key)
     return members
-
-
-def _job_local_outputs_ready(job_dir: Path, individual_metadata: Mapping[str, object]) -> bool:
-    if not individual_metadata:
-        return False
-    status = str(individual_metadata.get("status", "")).strip().lower()
-    if status == "done":
-        raw_files = individual_metadata.get("raw_data_files")
-        raw_paths = raw_data_paths(job_dir)
-        if isinstance(raw_files, list) and raw_files:
-            reported = {Path(str(name)).name for name in raw_files}
-            returned = {path.name for path in raw_paths}
-            if reported.issubset(returned):
-                return True
-        elif raw_paths:
-            return True
-        return _rawdata_transfer_zip_is_readable(job_dir)
-    return status == "error" and _rawdata_transfer_zip_is_readable(job_dir)
 
 
 def _rawdata_transfer_zip_is_readable(job_dir: Path) -> bool:

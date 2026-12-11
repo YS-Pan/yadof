@@ -207,8 +207,10 @@ parameter snapshot imports no yadof. `workflow.py` is the direct executable and
 `worker_misc.py` is the only package-owned worker support file.
 
 The execute-side `rawData/` is flat. `rawData.zip` contains `.npz` basenames at its
-root, and explicit Condor output transfer returns that archive plus individual
-metadata. Submit-side code strictly restores/validates it before persistence.
+root. Condor returns that archive, individual metadata, `batch.log` and the final
+worker copies of all prepared template files. Their relative paths are preserved
+inside the individual job. Submit-side code restores and validates rawData before
+persistence.
 
 ## Failure, concurrency, and recovery
 

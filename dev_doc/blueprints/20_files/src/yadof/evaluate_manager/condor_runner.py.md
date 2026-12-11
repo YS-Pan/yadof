@@ -46,10 +46,14 @@
   `transfer_executable = True`. The executable is not duplicated in
   `transfer_input_files`; selected task/support inputs are transferred from the job
   folder. No yadof package, wheel, runtime archive, or worker config is transferred.
-  The submit file explicitly declares
-  `transfer_output_files = rawData.zip,individual_metadata.json,batch.log`, so
-  Condor returns worker metadata and the solver batch log without returning
-  `rawData/`. The worker lifecycle creates an empty `batch.log` after task cleanup
+  The explicit output list contains `rawData.zip`, `individual_metadata.json`,
+  `batch.log`, `workflow.py` and every prepared task input file, including the
+  assigned parameter snapshot. Enumerate nested files from the prepared job
+  before submission and set `preserve_relative_paths = True`. This keeps
+  same-named files in separate directories and excludes newly generated solver
+  scratch, package support and sandbox directories. The original workspace
+  template is never a transfer destination.
+  The worker lifecycle creates an empty `batch.log` after task cleanup
   when the solver did not produce one, keeping the explicit output present on normal
   success and task-error paths. Calculated `request_cpus`,
   `request_memory`, and `request_disk` values are emitted. Normal jobs emit
@@ -77,8 +81,14 @@
 - The yadof watchdog follows event `001` (`Job executing`) and the corresponding
   eviction/termination/hold/removal events instead of submission time, so
   matchmaking and input-transfer delay cannot consume a job's execute budget.
-  Suspension/unsuspension events pause/resume the clock. A later execute event starts
-  a fresh active segment.
+  Suspension/unsuspension events pause/resume the clock. Queuing or starting output
+  transfer ends execution timing. A later execute event starts a fresh active segment.
+- Submit already holds the initial template files. Their existence and a readable
+  rawData archive cannot prove that a large model has finished transferring.
+  Require a terminal event or the output-transfer completion event with readable
+  worker outputs, including when deciding which jobs to collect on cancellation.
+  When the transfer completes before a terminal event appears, collection records
+  `condor_terminal_reason=output_transferred`. An observed hold takes precedence.
 - Execute-site parsing prefers the `SlotName` continuation's suffix after `@`, then
   the execute-event address alias. Worker-returned `execute_machine` remains
   authoritative in visualization; the Condor value is a source-labeled fallback.

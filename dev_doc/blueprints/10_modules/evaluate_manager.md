@@ -99,10 +99,12 @@ transport-specific adapters over the same public handle state.
 
 ## Distributed backend
 
-`condor_runner.py` writes Windows direct-workflow submit files, selects only needed
-job inputs, explicitly returns `rawData.zip`, individual metadata, and `batch.log`
-instead of the `rawData/` directory, restores only unique direct `.npz` archive
-members, validates them, queries queue/history ClassAds, derives active execution
+`condor_runner.py` writes Windows direct-workflow submit files. HTCondor returns
+`rawData.zip`, individual metadata, `batch.log` and every prepared task file,
+preserving each file's relative path inside the job. The runner waits for a
+terminal event or a completed output transfer before collecting a result.
+It restores only unique direct `.npz` archive members, validates them,
+queries queue/history ClassAds, derives active execution
 wall-clock from submit-side event logs, retains the active/last timeout execution
 site's machine and slot as source-labeled fallback provenance, and removes terminal
 held/timed-out jobs when needed. A per-job timeout becomes locally final even when

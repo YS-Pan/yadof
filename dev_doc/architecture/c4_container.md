@@ -52,7 +52,8 @@ facades over this same lifecycle.
 - **Local evaluation** creates a prepared job and launches its task workflow on the
   submit host.
 - **Distributed evaluation** transfers the same prepared task boundary through
-  HTCondor and returns file-backed evidence and diagnostics. Cancellation stops
+  HTCondor. The worker's final template files return to that individual's job
+  directory alongside file-backed evidence and diagnostics. Cancellation stops
   further submission, collects an already observable completion, and attempts
   bounded removal of every remaining cluster.
 
