@@ -13,7 +13,9 @@ import torch
 
 from yadof.config import load_config
 from yadof.job_template import api as job_template_api
-from yadof.job_template.rawdata_contract import RawDataView
+from yadof.job_template.rawdata_contract import RawDataView, resolve_main_array_key
+from yadof.surrogate.conditional_inr.grids import physical_axes, variable_grid_signature
+from yadof.surrogate.conditional_inr.native import same_grid
 from yadof.surrogate.conditional_inr.modeling import (
     load_inr_artifacts,
     predict_conditional_inr_members,
@@ -214,6 +216,10 @@ class ConditionalINRCheckpointPredictor:
                 start=int(dict(slot)["start"]),
                 end=int(dict(slot)["end"]),
                 field_id=int(dict(slot)["field_id"]),
+                axis_bounds=tuple(
+                    (float(low), float(high))
+                    for low, high in dict(slot).get("axis_bounds", ())
+                ),
             )
             for slot in raw_slots
         )
@@ -253,6 +259,7 @@ class ConditionalINRCheckpointPredictor:
             flat_dim=flat_dim,
             coord_table=np.ascontiguousarray(coord_table, dtype=np.float32),
             field_ids=np.ascontiguousarray(field_ids, dtype=np.int64),
+            grid_signature=str(schema_payload.get("grid_signature", "")),
         )
         self.scaler = TargetScaler(
             mean=np.ascontiguousarray(target_mean, dtype=np.float32),
@@ -460,11 +467,41 @@ class ConditionalINRCheckpointPredictor:
         )
         return mean_plot, member_plots
 
+    def different_grid(self, sample):
+        return any(
+            not same_grid(physical_axes(template), physical_axes(item))
+            for template, item in zip(self.schema.templates, sample, strict=True)
+        )
+
+    def on_recorded_grid(self, normalized, sample, mean, members=()):
+        """Decode on the observation grid. Never interpolate or copy true targets."""
+        templates = self.schema.templates
+        variable_grid_signature((templates, sample), tuple(map(str, range(len(templates)))))
+        output = [list(mean), *(list(row) for row in members)]
+        for index, (template, item) in enumerate(zip(templates, sample)):
+            source, targets = physical_axes(template), physical_axes(item)
+            if same_grid(source, targets):
+                continue
+            key = resolve_main_array_key(template)
+            if any(slot.item_index == index and slot.key == key for slot in self.schema.modeled_slots):
+                grids = predict_rawdata_slot_members_at_coordinates(
+                    model=self.model, schema=self.schema, scaler=self.scaler,
+                    train_cfg=self.train_cfg, device=self.device, normalized_rows=(normalized,),
+                    item_index=index, key=key, axis_coordinates=targets,
+                )[:, 0]
+            else:
+                fixed = _interpolate_regular_grid(template[key], source, targets)
+                grids = np.repeat(fixed[None], max(1, len(members)), axis=0)
+            for row, values in zip(output, (grids.mean(axis=0), *grids)):
+                row[index] = {**item, key: values}
+        return tuple(output[0]), tuple(tuple(row) for row in output[1:])
+
     def predict_audit_rows(
         self,
         normalized_rows: Sequence[Sequence[float]],
-        true_flats: np.ndarray,
+        true_flats: np.ndarray | None,
         *,
+        observations=None,
         relative_epsilon: float,
         batch_size: int = 512,
         cuda_sample_batch: int = 128,
@@ -479,8 +516,9 @@ class ConditionalINRCheckpointPredictor:
             tuple(float(value) for value in row)
             for row in normalized_rows
         )
-        true_flats = np.ascontiguousarray(true_flats, dtype=np.float64)
-        if true_flats.shape != (len(rows), int(self.schema.flat_dim)):
+        if observations is None:
+            true_flats = np.ascontiguousarray(true_flats, dtype=np.float64)
+        if observations is None and true_flats.shape != (len(rows), int(self.schema.flat_dim)):
             raise ValueError(
                 "true rawData matrix does not match checkpoint prediction dimensions"
             )
@@ -510,23 +548,35 @@ class ConditionalINRCheckpointPredictor:
             del member_flats
             _check_cancelled(cancel_event)
 
-            true_batch = true_flats[start : start + len(batch)]
-            absolute = np.abs(mean_flats - true_batch)
-            relative = absolute / np.maximum(
-                np.abs(true_batch),
-                float(relative_epsilon),
-            )
-            row_slice = slice(start, start + len(batch))
-            (
-                raw_absolute_sums[row_slice],
-                raw_absolute_counts[row_slice],
-            ) = summarize_errors_by_item(self.schema, absolute)
-            (
-                raw_relative_sums[row_slice],
-                raw_relative_counts[row_slice],
-            ) = summarize_errors_by_item(self.schema, relative)
-
             mean_samples = _raw_samples_from_flat(self.schema, mean_flats)
+            row_slice = slice(start, start + len(batch))
+            if observations is None:
+                true_batch = true_flats[row_slice]
+                absolute = np.abs(mean_flats - true_batch)
+                relative = absolute / np.maximum(np.abs(true_batch), float(relative_epsilon))
+                raw_absolute_sums[row_slice], raw_absolute_counts[row_slice] = (
+                    summarize_errors_by_item(self.schema, absolute)
+                )
+                raw_relative_sums[row_slice], raw_relative_counts[row_slice] = (
+                    summarize_errors_by_item(self.schema, relative)
+                )
+            else:
+                for j, (row, mean) in enumerate(zip(batch, mean_samples), start):
+                    _check_cancelled(cancel_event)
+                    truth = observations[j]
+                    aligned, _ = self.on_recorded_grid(row, truth, mean)
+                    for slot in self.schema.modeled_slots:
+                        i = slot.item_index
+                        target = np.asarray(truth[i][slot.key], dtype=np.float64)
+                        delta = np.abs(aligned[i][slot.key] - target)
+                        relative = delta / np.maximum(np.abs(target), relative_epsilon)
+                        for values, sums, counts in (
+                            (delta, raw_absolute_sums, raw_absolute_counts),
+                            (relative, raw_relative_sums, raw_relative_counts),
+                        ):
+                            finite = np.isfinite(values)
+                            sums[j, i] += np.sum(np.where(finite, values, 0.0))
+                            counts[j, i] += np.count_nonzero(finite)
             raw_rows = tuple(
                 job_template_api.denormalize_variables(self.workspace, row)
                 for row in batch

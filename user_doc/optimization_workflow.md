@@ -683,16 +683,21 @@ from yadof.surrogate import conditional_inr
 
 def optimization_program(context):
     search = by_objective_count(single=pymoo_ga(), multi=pymoo_nsga3())
-    surrogate = conditional_inr()
+    surrogate = None
     settings = gpsaf_settings(alpha=3, beta=3, gamma=0.5)
     error_state = GPSAFErrorState()
     with context.run_scope() as run:
         for generation_index in run.generations():
             with run.generation(generation_index) as step:
-                training = surrogate.training_data(
-                    step.evidence_dataset(), step.cost_table()
-                )
-                initialize_gpsaf_error(surrogate, step.context, training, error_state)
+                training = None
+                if not step.context.training_status.error:
+                    if surrogate is None:
+                        surrogate = step.try_surrogate(conditional_inr)
+                    if surrogate is not None:
+                        training = step.try_surrogate(
+                            surrogate.training_data, step.evidence_dataset(), step.cost_table()
+                        )
+                        initialize_gpsaf_error(surrogate, step.context, training, error_state)
                 selected = select_gpsaf_generation(
                     step.context,
                     search=search,
@@ -741,20 +746,24 @@ before commit. This normally gives one-generation-lag selection after warmup. Th
 is no program-level `after_jobs_submitted` callback, so fast, local, and distributed
 modes share this same truthful ordering.
 
-When using `step.evidence_dataset()`, the training materializer checks exact field
-names and keys, shapes, dtypes, axes and metadata across samples. Incompatible
-samples, invalid normalized inputs or non-finite or non-real targets disable
-surrogate assistance for the rest of this run. The materializer returns an empty
-training value and records the reason in `step.context.training_status.error`.
-GPSAF and posterior selection use the full real search, and the explicit training
-helpers skip new fits. If the check first fails after real evaluation, commit
-those results as usual. The next selection uses real search.
+Use `conditional_inr().training_data(dataset, costs)` to train directly on
+[variable sampling grids](config_and_run.md#surrogate-training-data-checks).
+For direct construction of `SurrogateTrainingData`, opt in with
+`allow_variable_grids=True` only for components supporting that layout.
+Shared-grid components keep the exact schema check by default.
 
-Custom programs that call a model directly should check
-`step.context.training_status.error` before fitting or using a cached model.
-Standalone materialization and direct `SurrogateTrainingData` construction still
-raise validation errors. An invalid explicit row selection, a programming error
-or failure to publish evidence still propagates.
+With `step.evidence_dataset()`, a failed training request returns an empty
+training value. The first model failure disables further fits, error estimation,
+checkpoint use and assisted selection for this command. GPSAF and posterior
+selection use full real search. A fit already started is drained, and real results
+still commit. Inspect `step.context.training_status.error` for the first reason.
+
+For custom model calls use `step.try_surrogate(operation, *args, **kwargs)`.
+It returns the result on success and `None` on an exception or after assistance
+has been disabled. Keep real search, evaluation, recording and commit outside
+this helper. Standalone materialization, direct construction and calls outside
+these guards still report errors to their caller. A user interruption still stops
+the program.
 
 Workspace calls are the only entry for component settings. For example, a tuned
 source may use
@@ -834,7 +843,7 @@ rawData-owning `SurrogatePrediction`, or posterior `JointObjectiveSamples`.
 Configured ask/refill exhaustion raises `InsufficientCandidatePoolError`; derived
 GPSAF/posterior paths may discard the entire partial choice and run a fresh complete
 real search, while failure of that real path remains explicit. A
-`SurrogateContractError` propagates rather than becoming ordinary fallback.
+`SurrogateContractError` in assisted selection disables the model for this run.
 GPSAF `gamma` controls the cluster-size replacement probability. The default
 `gpsaf_settings(infill_selection="hypervolume")` selects a completed beta batch by
 predicted coverage relative to supplied real history. Explicit `"cluster"`
@@ -886,8 +895,9 @@ posterior reports `experimental-performance-not-accepted`, `uncalibrated`, and
 still proposes a complete pymoo population, sends every point through common real
 evaluation/finalization/recording, and schedules component training only after the
 evaluation handle has started, using the immutable evidence selected before that
-evaluation. Backend/projection failures have the same full-real fallback;
-`low_support_policy="reject"` is instead an explicit campaign-stopping gate.
+evaluation. Backend or projection exceptions disable the model for the run.
+With `low_support_policy="reject"` the acquisition raises a support error.
+The program selector handles it by disabling assistance and using real search.
 
 The qNEHVI batch must equal population size minus
 `ceil(batch_size * exploration_fraction)`, with at least one real exploration
@@ -916,9 +926,9 @@ release:
   submit extra evaluations, and is not currently activated.
 - Phase B exposes the explicit composition above, but today's typed capability
   must report `typed-exploitation-capability-blocked` and evaluate a complete real
-  search population. Fixed-baseline/state/backend soft failures also use visible
-  full-real fallback. Explicit support rejection, invalid qNEHVI configuration,
-  and recording/finalization failures stop the campaign.
+  search population. Missing baseline or state permits later training. Model
+  and acquisition exceptions during program selection disable assistance for
+  the command. Recording and finalization remain outside this guard.
 - Phase C is blocked: the combination is not a recommended opt-in and cannot
   replace the GPSAF plus conditional-INR template default.
 

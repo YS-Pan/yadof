@@ -8,12 +8,12 @@ structured rawData, shares owned immutable samples, validates finite real main t
 separates a domain-versioned semantic content digest from JSON-safe provenance.
 `materialize_training_data()` strictly joins Stage 2 evidence and cost rows by
 identity; it never records or silently substitutes a failed row.
-For a `ProgramEvidenceDataset`, catch only rawData contract and numeric
-training validation errors. Store the first bounded reason and generation in
-the run's `RunTrainingStatus`, report it once when progress is enabled and
-return an empty training value. Skip further sample loading on this run.
-Standalone evidence and direct constructors retain strict validation.
-Identity joins, explicit row selection mistakes and storage errors propagate.
+A program evidence view shares one `RunTrainingStatus`. A failed model-only
+request, including an invalid row selection, records the first stage, bounded
+reason and generation. Report it once and return empty training values until
+the command ends. Standalone calls and direct construction remain strict.
+Default to exact templates. Opt-in `allow_variable_grids` permits only sampling
+changes after verifying the original structured sample and static descriptors.
 It reads through the evidence handle's private shared-sample path, uses a retained
 schema template when available, and hashes contiguous arrays without allocating
 full byte copies. Mutable caller inputs are isolated on first construction;
@@ -27,12 +27,14 @@ rawData, current-snapshot finite costs, exact zero-width intervals, semantic
 signatures, and bounded diagnostics; it is never evidence or a posterior draw.
 Explicit physical failures may carry no rawData and all positive-infinite costs
 with `valid_mask=False`. Every valid row remains complete and finite.
-`SurrogateContractError` distinguishes fatal implementation faults from an
+`SurrogateContractError` distinguishes implementation faults from an
 unavailable learned prediction. Invalid rows never borrow another row's sample.
 Freshness delegates to the component's pure latest-generation inspection even
 when supplied data is empty: a training-free real oracle can be current without
 inventing training samples. No state plus empty data remains skipped-no-data.
-Contract errors from that inspection propagate rather than becoming a fallback.
+Contract errors from that inspection propagate to the guarded selector, which
+disables assistance. A failed thread launch releases its lease and caches the
+failure so callers can never wait indefinitely for an owner that did not start.
 `DeterministicPredictionProvider` is the lightweight runtime-checkable prediction
 edge for components that can produce that exact DTO for a candidate-selection
 pool. `DeterministicSurrogateComponent` extends it with validation, semantic

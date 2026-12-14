@@ -386,6 +386,7 @@ def _grid_match(
 def _resolve_plot_request(
     viewer: SurrogateWorkspace,
     *,
+    job_name: str,
     item_index: int,
     plot_dimension_names: Sequence[str],
     fixed_coordinates: Sequence[tuple[str, float]],
@@ -395,7 +396,7 @@ def _resolve_plot_request(
     dict[str, object],
     bool,
 ]:
-    dimensions = viewer.dimensions_for_rawdata(item_index)
+    dimensions = viewer.dimensions_for_rawdata(item_index, job_name=job_name)
     requested_plot_names = tuple(str(name) for name in plot_dimension_names)
     if len(requested_plot_names) > 2:
         raise _failure(
@@ -510,19 +511,6 @@ def _resolve_plot_request(
                 "index": int(dimension.index),
                 "name": dimension.name,
                 "unit": dimension.unit,
-                "coordinate_count": int(
-                    np.asarray(dimension.coordinates).size
-                ),
-                "coordinate_min": _finite_or_none(
-                    np.min(dimension.coordinates)
-                    if np.asarray(dimension.coordinates).size
-                    else None
-                ),
-                "coordinate_max": _finite_or_none(
-                    np.max(dimension.coordinates)
-                    if np.asarray(dimension.coordinates).size
-                    else None
-                ),
             }
             for dimension in plotted
         ],
@@ -655,6 +643,7 @@ def build_case_inspection(
     item_index = _resolve_rawdata_index(viewer, rawdata_name)
     request, _resolved_dimensions, query, expected_on_grid = _resolve_plot_request(
         viewer,
+        job_name=real_result.job_name,
         item_index=item_index,
         plot_dimension_names=plot_dimension_names,
         fixed_coordinates=fixed_coordinates,
@@ -741,6 +730,13 @@ def build_case_inspection(
         query["plot_dimensions"],
         coordinates,
     ):
+        dimension_payload["coordinate_count"] = int(coordinates_array.size)
+        dimension_payload["coordinate_min"] = _finite_or_none(
+            coordinates_array.min() if coordinates_array.size else None
+        )
+        dimension_payload["coordinate_max"] = _finite_or_none(
+            coordinates_array.max() if coordinates_array.size else None
+        )
         dimension_payload["coordinates_omitted"] = not inline
         dimension_payload["coordinates"] = (
             _json_array(coordinates_array) if inline else None

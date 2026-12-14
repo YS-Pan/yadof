@@ -685,6 +685,12 @@ def test_backend_failure_falls_back_but_support_reject_stays_hard(
     )
     assert fallback.surrogate_used is False
     assert fallback.diagnostics["fallback_reason"] == "posterior-selection-failure"
+    context = _context(history=history)
+    context.training_status = RunTrainingStatus()
+    failed = strategy.select_generation(context, training_data=_training_data())
+    assert not failed.surrogate_used and "synthetic backend missing" in context.training_status.error
+    later = strategy.select_generation(context, training_data=_training_data())
+    assert later.diagnostics["fallback_reason"] == "surrogate-disabled"
     monkeypatch.setattr(
         DiscreteQNEHVIAcquisition,
         "select_batch",

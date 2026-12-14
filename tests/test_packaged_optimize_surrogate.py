@@ -66,8 +66,8 @@ def _workspace(tmp_path: Path, name: str, *, surrogate: bool = False) -> Path:
     source = source.replace('"beta": 3', f'"beta": {beta}')
     source = source.replace('"exploration_fraction": 0.10', '"exploration_fraction": 0.0')
     source = source.replace(
-        "surrogate = conditional_inr()",
-        f"surrogate = conditional_inr({component_arguments})",
+        "conditional_inr()",
+        f"conditional_inr({component_arguments})",
     )
     source = source.replace(
         'settings = gpsaf_settings(infill_selection="hypervolume")',

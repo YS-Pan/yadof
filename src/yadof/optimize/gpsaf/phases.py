@@ -46,12 +46,7 @@ def surrogate_state_ready(
         raise TypeError("GPSAF readiness requires a deterministic surrogate component")
     if not isinstance(training_data, SurrogateTrainingData):
         raise TypeError("GPSAF readiness requires explicit SurrogateTrainingData")
-    try:
-        return bool(surrogate.has_trained_state(context, training_data))
-    except SurrogateContractError:
-        raise
-    except Exception:
-        return False
+    return bool(surrogate.has_trained_state(context, training_data))
 
 
 def predict_pool(
@@ -411,7 +406,9 @@ def surrogate_population(
         diagnostics["_prediction_rows"] = prediction_rows + (None,) * diagnostics["exploration_count"]
     except SurrogateContractError:
         raise
-    except Exception as exc:  # noqa: BLE001 - surrogate selection has a generation-local real fallback.
+    except Exception as exc:
+        if getattr(generation_context, "training_status", None) is not None:
+            raise
         return None, {
             **diagnostics,
             "surrogate_error": f"{exc.__class__.__name__}: {exc}",

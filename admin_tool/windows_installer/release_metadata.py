@@ -52,13 +52,17 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''## 代理模型训练数据检查失败时继续优化
+    notes = f'''## Conditional INR 支持每个样本独立的采样网格
 
-训练前仍会检查样本的字段、形状、数据类型、坐标轴、元数据和数值。检查失败时，标准优化流程会在本次运行中停用代理模型，后续选点使用常规搜索，不再训练或使用旧模型。真实评估预算不变，已完成的评估和历史数据都会保留。
+曲线和规则网格可以使用不同的采样点数和坐标。Conditional INR 直接学习各样本的原始观测，无需补点、截断或先插值到统一网格。每个设计和字段等权。变动的字段支持最多三个坐标轴，未提供坐标时使用从零开始的采样序号。
 
-开启进度显示时会提示一次停用原因。各代诊断中的 `surrogate_disabled_generation` 和 `surrogate_training_data_error` 分别记录首次停用的代数和原因。重新运行或续跑时会重新检查所选数据。
+选点和计算预测成本时使用训练集中首个样本的网格。查看器对比实测数据时在各自的实测坐标上查询模型。字段、维数、类型、单位、其他元数据和数值有效性仍会检查。
 
-使用标准选点和训练接口的已有工作区无需修改。自行调用模型的程序可通过 `step.context.training_status.error` 判断是否需要跳过模型。独立训练的数据检查和真实评估结果写入失败时的处理保持不变。
+## 代理模型发生故障时继续优化
+
+标准优化流程在数据检查、模型初始化、训练、恢复、预测或辅助选点发生异常后，本次运行的剩余代数使用常规搜索和真实评估。已完成的结果和真实评估预算保留。预热时样本不足仍可在后续代训练。重新运行或续跑会重新尝试使用模型。
+
+各代诊断通过 `surrogate_disabled_generation`、`surrogate_failure_stage` 和 `surrogate_disabled_reason` 记录首次停用的代数、阶段和原因。自定义程序可用 `step.try_surrogate(...)` 包裹直接模型调用。真实评估、历史写入和用户主动中断仍按各自规则处理。
 
 ## Windows 安装
 

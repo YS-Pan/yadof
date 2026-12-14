@@ -10,6 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .grids import QueryRow
 from .settings import DEFAULT_CONDITIONAL_INR_SETTINGS
 
 
@@ -386,11 +387,51 @@ def _slice_targets(
     return np.ascontiguousarray(matrix[np.ix_(row_indices, query_indices)], dtype=np.float32)
 
 
+def _native_batch_loss(model, x_batch, rows, *, cfg, seed, step):
+    """Pack observed queries only, giving equal weight to designs, then fields."""
+    coords, fields, targets, owners, weights = [], [], [], [], []
+    for index, row in enumerate(rows):
+        take = _field_balanced_query_indices(
+            field_ids=row.field_ids, sample_count=cfg.train_query_sample_count,
+            seed=seed, step_index=step,
+        )
+        selected = slice(None) if take is None else take
+        ids = row.field_ids[selected]
+        counts = np.bincount(ids)
+        weights.append(1.0 / (len(rows) * np.count_nonzero(counts) * counts[ids]))
+        owners.append(np.full(ids.size, index, dtype=np.int64))
+        fields.append(ids)
+        targets.append(row.targets[selected])
+        coords.append(row.coordinates[selected])
+
+    def packed(parts):
+        return torch.from_numpy(np.concatenate(parts)).to(x_batch.device)
+
+    latent = model.encode_x(x_batch)
+    owner, field, coord = packed(owners), packed(fields), packed(coords)
+    chunks = []
+    for start in range(0, len(owner), cfg.train_query_chunk):
+        part = slice(start, start + cfg.train_query_chunk)
+        chunks.append(model.decode(
+            latent.index_select(0, owner[part]), coord[part, None, :], field[part, None]
+        ).reshape(-1))
+    pointwise = F.smooth_l1_loss(
+        torch.cat(chunks), packed(targets), beta=float(cfg.loss_beta), reduction="none",
+    )
+    return torch.sum(pointwise * packed(weights).to(pointwise.dtype))
+
+
+def _query_count(targets):
+    if isinstance(targets, tuple):
+        return max(row.targets.size for row in targets)
+    return targets.shape[1]
+
+
 def _train_one_member(
     model: ConditionalRawDataINR,
     *,
     X_train: np.ndarray,
-    Y_train: np.ndarray,
+    Y_train: np.ndarray | tuple[QueryRow, ...],
     coords_device: torch.Tensor,
     fields_device: torch.Tensor,
     field_ids: np.ndarray,
@@ -401,7 +442,7 @@ def _train_one_member(
     configured_epochs = _positive_int("epochs", cfg.epochs)
     batch_size = _positive_int("batch_size", cfg.batch_size)
     train_query_sample_count = _positive_int("train_query_sample_count", cfg.train_query_sample_count)
-    n_queries = _positive_int("query_count", Y_train.shape[1])
+    n_queries = _positive_int("query_count", _query_count(Y_train))
 
     steps_per_epoch = max(1, math.ceil(X_train.shape[0] / batch_size))
     active_field_count = int(np.unique(field_ids).size)
@@ -411,8 +452,11 @@ def _train_one_member(
         if query_budget < active_field_count
         else 1
     )
+    # Each native row occurs once per epoch. Its sampling cursor must advance
+    # by one even when shuffling places it in a different minibatch.
+    cycle = coverage_steps * steps_per_epoch if isinstance(Y_train, tuple) else coverage_steps
     configured_steps = configured_epochs * steps_per_epoch
-    effective_steps = math.ceil(configured_steps / coverage_steps) * coverage_steps
+    effective_steps = math.ceil(configured_steps / cycle) * cycle
     epochs = math.ceil(effective_steps / steps_per_epoch)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg.lr), weight_decay=float(cfg.weight_decay))
@@ -430,36 +474,32 @@ def _train_one_member(
             if step_index >= effective_steps:
                 break
             idx = order[start : start + batch_size]
-            query_idx = _field_balanced_query_indices(
-                field_ids=field_ids,
-                sample_count=train_query_sample_count,
-                seed=int(shuffle_seed),
-                step_index=step_index,
-            )
-            if query_idx is None:
-                coords_batch = coords_device
-                fields_batch = fields_device
-            else:
-                query_idx_device = torch.as_tensor(query_idx, dtype=torch.long, device=device)
-                coords_batch = coords_device.index_select(0, query_idx_device)
-                fields_batch = fields_device.index_select(0, query_idx_device)
-
             x_batch = torch.from_numpy(np.ascontiguousarray(X_train[idx], dtype=np.float32)).to(device)
-            y_batch = torch.from_numpy(_slice_targets(Y_train, idx, query_idx)).to(device)
-
-            pred = _predict_train_batch(
-                model=model,
-                x_batch=x_batch,
-                coords=coords_batch,
-                fields=fields_batch,
-                query_chunk=cfg.train_query_chunk,
-            )
-            loss = _field_macro_smooth_l1(
-                pred,
-                y_batch,
-                beta=float(cfg.loss_beta),
-                field_ids=fields_batch,
-            )
+            if isinstance(Y_train, tuple):
+                loss = _native_batch_loss(
+                    model, x_batch, [Y_train[i] for i in idx],
+                    cfg=cfg, seed=shuffle_seed, step=epoch - 1,
+                )
+            else:
+                query_idx = _field_balanced_query_indices(
+                    field_ids=field_ids, sample_count=train_query_sample_count,
+                    seed=int(shuffle_seed), step_index=step_index,
+                )
+                coords_batch, fields_batch = coords_device, fields_device
+                if query_idx is not None:
+                    selected = torch.as_tensor(query_idx, dtype=torch.long, device=device)
+                    coords_batch = coords_device.index_select(0, selected)
+                    fields_batch = fields_device.index_select(0, selected)
+                y_batch = torch.from_numpy(_slice_targets(Y_train, idx, query_idx)).to(device)
+                pred = _predict_train_batch(
+                    model=model, x_batch=x_batch, coords=coords_batch,
+                    fields=fields_batch, query_chunk=cfg.train_query_chunk,
+                )
+                loss = _field_macro_smooth_l1(
+                    pred, y_batch, beta=float(cfg.loss_beta), field_ids=fields_batch,
+                )
+            if not torch.isfinite(loss):
+                raise FloatingPointError("non-finite conditional-INR training loss")
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -487,7 +527,7 @@ def fit_deep_ensemble_conditional_inr(
     input_dim: int,
     n_fields: int,
     X_train: np.ndarray,
-    Y_train: np.ndarray,
+    Y_train: np.ndarray | tuple[QueryRow, ...],
     coord_table: np.ndarray,
     field_ids: np.ndarray,
     device: torch.device,
@@ -498,26 +538,37 @@ def fit_deep_ensemble_conditional_inr(
     input_dim = _positive_int("input_dim", input_dim)
     n_fields = _positive_int("n_fields", n_fields)
     X_train = np.ascontiguousarray(X_train, dtype=np.float32)
-    Y_train = np.ascontiguousarray(Y_train, dtype=np.float32)
+    native = isinstance(Y_train, tuple) and all(isinstance(row, QueryRow) for row in Y_train)
+    if not native:
+        Y_train = np.ascontiguousarray(Y_train, dtype=np.float32)
     coord_table = np.ascontiguousarray(coord_table, dtype=np.float32)
     field_ids = np.ascontiguousarray(field_ids, dtype=np.int64)
 
     if X_train.ndim != 2 or X_train.shape[1] != int(input_dim):
         raise ValueError(f"X_train must have shape [N, {int(input_dim)}]")
-    if Y_train.ndim != 2 or Y_train.shape[0] != X_train.shape[0]:
+    if native:
+        if len(Y_train) != len(X_train):
+            raise ValueError("native training requires one query row per design")
+        for row in Y_train:
+            if (row.coordinates.shape != (row.targets.size, 3)
+                    or row.field_ids.shape != row.targets.shape
+                    or not np.array_equal(np.unique(row.field_ids), np.arange(n_fields))
+                    or not np.isfinite(row.targets).all() or not np.isfinite(row.coordinates).all()):
+                raise ValueError("invalid native training query row")
+    elif Y_train.ndim != 2 or Y_train.shape[0] != X_train.shape[0]:
         raise ValueError("Y_train must have shape [N, Q] with the same sample count as X_train")
     if coord_table.ndim != 2 or coord_table.shape[1] != 3:
         raise ValueError("coord_table must have shape [Q, 3]")
     if field_ids.ndim != 1 or field_ids.size != coord_table.shape[0]:
         raise ValueError("field_ids must align with coord_table")
-    if Y_train.shape[1] != coord_table.shape[0]:
+    if not native and Y_train.shape[1] != coord_table.shape[0]:
         raise ValueError("Y_train must be sampled on coord_table")
-    if X_train.shape[0] == 0 or Y_train.shape[1] == 0:
+    if X_train.shape[0] == 0 or _query_count(Y_train) == 0:
         raise ValueError("surrogate training needs at least one sample and one query")
     if np.any(field_ids < 0) or int(np.max(field_ids, initial=-1)) >= n_fields:
         raise ValueError("field_ids must refer to configured fields")
     active_field_count = int(np.unique(field_ids).size)
-    sampled_query_count = int(min(Y_train.shape[1], train_cfg.train_query_sample_count))
+    sampled_query_count = int(min(_query_count(Y_train), train_cfg.train_query_sample_count))
     train_query_count_per_step = sampled_query_count
     # Sparse high-dimensional histories cannot afford the roughly 37% unique-row
     # loss of an ordinary size-N bootstrap. Independent initialization still
@@ -559,7 +610,8 @@ def fit_deep_ensemble_conditional_inr(
                 np.random.default_rng(member_seed + 31337),
             )
             visible_x = np.ascontiguousarray(X_train[bootstrap_idx], dtype=np.float32)
-            visible_y = np.ascontiguousarray(Y_train[bootstrap_idx], dtype=np.float32)
+            visible_y = (tuple(Y_train[i] for i in bootstrap_idx) if native else
+                         np.ascontiguousarray(Y_train[bootstrap_idx], dtype=np.float32))
             unique_samples = int(np.unique(bootstrap_idx).size)
 
         record = _train_one_member(
@@ -606,10 +658,10 @@ def fit_deep_ensemble_conditional_inr(
         ),
         "batch_size": int(train_cfg.batch_size),
         "train_sample_count": int(X_train.shape[0]),
-        "query_count": int(Y_train.shape[1]),
+        "query_count": int(coord_table.shape[0]),
         "train_query_count_per_step": int(train_query_count_per_step),
         "active_field_count": int(active_field_count),
-        "train_query_subsampled": bool(sampled_query_count < Y_train.shape[1]),
+        "train_query_subsampled": bool(sampled_query_count < _query_count(Y_train)),
         "field_rotation_required": bool(sampled_query_count < active_field_count),
         "bootstrap_requested": bool(train_cfg.bootstrap_members),
         "bootstrap_applied": bool(bootstrap_applied),
@@ -619,6 +671,12 @@ def fit_deep_ensemble_conditional_inr(
         "members": records,
         "loss": _mean([float(item["loss"]) for item in records]),
     }
+    if native:
+        counts = [row.targets.size for row in Y_train]
+        history.update(
+            sampling="native", observed_query_count=sum(counts),
+            min_row_queries=min(counts), max_row_queries=max(counts),
+        )
     return model, history
 
 

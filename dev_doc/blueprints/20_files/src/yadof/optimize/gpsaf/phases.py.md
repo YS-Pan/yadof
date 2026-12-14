@@ -50,3 +50,7 @@ composing the final real batch must not substitute retained P for that quota.
 ## Mutability Profile
 - GPSAF phase policy may evolve, but real evaluation and durable history must
   continue to pass through common optimization components.
+
+Surface prediction and derived selection exceptions to the program selector
+so it discards partial results and disables later model calls. Leave ordinary
+warmup and explicitly unavailable state eligible for future fits.

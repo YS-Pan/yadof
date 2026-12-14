@@ -12,10 +12,10 @@
   readiness, and typed prediction.
 - Use the latest compatible trained state only within the configured lag. Missing
   or stale state falls back to real selection without starting or waiting for fit.
-- A run with rejected training inputs uses the same full-real selection without
+- A run with any guarded component error uses the same full-real selection without
   checking a checkpoint. Skip new training requests and finish any request
   already started before the rejection.
-- On any soft derived selection/materialization/prediction failure, discard the
+- On any derived selection/materialization/prediction failure, discard the
   partial selection and run one fresh complete full-real primitive; failure of that
   real path remains explicit.
 - Return `GPSAFGenerationSelection` with population/source/surrogate-use/diagnostics
@@ -42,8 +42,8 @@
 - Alpha, beta, gamma, exploration, and infill selection arrive as one immutable
   factory-owned GPSAF
   snapshot; no phase reads ambient algorithm config. `gamma` enters the
-  cluster-size replacement probability. Contract errors propagate; unavailable
-  learned state may use ordinary fallback. Error bootstrap is a separate explicit
+  cluster-size replacement probability. Contract errors and failed fit statuses
+  disable assistance. Missing state and ordinary lag permit later fitting. Error bootstrap is a separate explicit
   operation, outside the read-only selector.
   Pymoo owns algorithms/operators/survival through `primitives.py`; common
   evaluation/history/types stay in `strategy.py`.

@@ -660,7 +660,48 @@ def test_training_rejection_drains_started_request_and_blocks_model_reuse() -> N
     )
     assert not selected.surrogate_used
     assert selected.predicted_costs == ()
-    assert surrogate.events == ["start-training", "finish-training", "validate"]
+    assert surrogate.events == ["start-training", "finish-training"]
+
+
+@pytest.mark.parametrize("operation", [
+    "validate", "semantic_identity", "latest_trained_generation",
+    "has_trained_state", "predict_for_selection", "start_training", "finish_training",
+])
+def test_surrogate_failure_disables_future_calls(operation) -> None:
+    from yadof.surrogate import SurrogateContractError
+
+    context = _context(ProblemInfo(2, 2, ("left", "right")), history=HISTORY_MULTI, generation=3)
+    context.training_status = RunTrainingStatus()
+    surrogate = _ExplicitDeterministicSurrogate()
+    training = SurrogateTrainingData(("a", "b"), (), ())
+
+    def broken(*args, **kwargs):
+        surrogate.events.append("broken")
+        if operation == "finish_training":
+            return SimpleNamespace(action="failed", error="broken backend")
+        raise SurrogateContractError("broken backend")
+
+    setattr(surrogate, operation, broken)
+
+    def select():
+        return select_gpsaf_generation(
+            context, search=pymoo_nsga3(reference_direction_partitions=3),
+            surrogate=surrogate, training_data=training, settings=gpsaf_settings(),
+        )
+
+    selected = select()
+    if operation not in {"start_training", "finish_training"}:
+        assert not selected.surrogate_used and len(selected.population) == context.evaluation_size
+    start_explicit_surrogate_training(surrogate, context, training)
+    finish_explicit_surrogate_training(surrogate, context)
+    assert context.training_status.disabled_generation == 3
+    assert "broken backend" in context.training_status.error
+    before = list(surrogate.events)
+    context.generation_index = 4
+    assert not select().surrogate_used
+    start_explicit_surrogate_training(surrogate, context, training)
+    finish_explicit_surrogate_training(surrogate, context)
+    assert surrogate.events == before
 
 
 def test_gpsaf_reproducibility_and_gamma_cluster_probabilities() -> None:

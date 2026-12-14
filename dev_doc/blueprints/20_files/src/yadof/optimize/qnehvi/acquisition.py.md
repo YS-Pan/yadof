@@ -17,7 +17,8 @@
 
 ## Failure and invariants
 
-- `fallback` support is a typed soft signal, `reject` is a typed hard stop, and
-  incompatible source-support configuration is explicit.
+- Keep separate typed signals for support fallback, rejection and incompatible
+  configuration. Direct callers receive them. The program selector routes model
+  exceptions to its run-scoped real-search fallback.
 - Importing the module never imports Torch or BoTorch. It contains no candidate
   generator, rawData projection, evaluator, recorder, or home-grown hypervolume.

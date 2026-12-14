@@ -112,15 +112,30 @@ predicted rawData or predicted costs as durable history.
 
 ### Surrogate training data checks
 
-Before training, yadof checks that selected samples share one rawData schema
-and have finite real targets and valid normalized parameters. If this check
-fails, the starter continues the rest of the current run with ordinary GA or
-NSGA-III search. No further models are trained or used for selection, including
-older checkpoints. The real evaluation budget, costs and recorded history stay
-intact. With progress enabled, the run reports the reason once.
-Generation diagnostics include `surrogate_disabled_generation` and
-`surrogate_training_data_error`. A new run or resume checks the selected history
-again. Too few samples during warmup do not disable later training.
+Conditional INR accepts different point counts and coordinates for each design.
+For example, a 101-point frequency sweep and a 151-point sweep can train together.
+Supply finite one-dimensional coordinate vectors using the rawData axis keys.
+Each vector must match its own data dimension. Without a coordinate vector,
+position means the zero-based index. Variable grids support up to three axes
+per field. Field identities, rank, dtype, units, axis definitions and other
+metadata must agree. Targets must be finite and real, and normalized design
+parameters must be valid. Other components retain their own input requirements.
+
+The network learns from observed coordinate/value pairs. Training neither pads
+nor interpolates them. Each field uses a common coordinate frame spanning all its
+designs. Designs and fields receive equal loss weight regardless of point count.
+Selection and predicted costs use the first selected training sample's grid.
+The viewer compares a prediction with a measured response at its own coordinates.
+
+If a data check or model operation fails, the starter uses ordinary GA or
+NSGA-III search for the rest of the command. This includes errors in setup,
+training, checkpoint recovery, prediction and assisted selection. Further fits
+and use of cached models stop. The real evaluation budget and recorded history
+stay intact. Progress reports the reason once. Diagnostics keep
+`surrogate_disabled_generation`, `surrogate_failure_stage` and
+`surrogate_disabled_reason`, plus `surrogate_training_data_error` for input
+failures. A fresh run or resume tries again. Insufficient warmup data and
+ordinary model lag leave training available.
 
 Surrogate training uses only recorded real rawData rows. By default every independently
 initialized ensemble member sees every retained real row; this preserves all measured
@@ -137,9 +152,10 @@ budget-smaller-than-field-count rotation gives every field the same number of
 appearances, yadof extends that member's effective epoch count just enough to complete
 one full rotation cycle and records both configured and effective counts.
 
-For each modeled rawData query position, conditional INR centers recorded values at
-their mean and scales them by their recorded standard deviation, with
-`conditional_inr(target_scale_floor=...)` protecting near-constant positions.
+On a common grid, Conditional INR centers and scales each query position using
+its recorded mean and standard deviation. When a field's grid varies, that
+field uses one mean and standard deviation with each design weighted equally.
+Both cases use `conditional_inr(target_scale_floor=...)` to protect near-constant targets.
 Normalized design
 variables are centered from `[0, 1]` to `[-1, 1]` inside the network. The decoder is
 linear in this standard-score space, so it can predict beyond the minimum and maximum

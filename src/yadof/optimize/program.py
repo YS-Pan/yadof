@@ -397,6 +397,9 @@ class OptimizationRunScope:
             strategy_signature=self.context.program_signature,
             strategy_identity=self.context.program_identity,
             optimization_source_hash=self.context.program_source_fingerprint,
+            on_surrogate_error=lambda exc: self._training_status.disable(
+                self.context.start_generation, "deactivation", exc
+            ),
         )
         self._session = CampaignSession(self.context._initial_config)
         self._entered = True
@@ -595,6 +598,17 @@ class ProgramGenerationScope:
         self._require_entered()
         return self.run.session.cost_table(self.context.snapshot)
 
+    def try_surrogate(self, operation, /, *args, **kwargs):
+        """Run a direct model operation, returning None after any model failure."""
+        self._require_entered()
+        status = self.context.training_status
+        if not status.error:
+            try:
+                return operation(*args, **kwargs)
+            except Exception as exc:
+                status.disable(self.generation_index, "model_operation", exc)
+        return None
+
     def prepare_evaluation(
         self,
         population: Sequence[Sequence[float]],
@@ -649,7 +663,11 @@ class ProgramGenerationScope:
             )
         open_handles = dict(self.run.session.generation_handle_counts())
         try:
-            self.run.session.finish_generation()
+            self.run.session.finish_generation(
+                on_training_error=lambda exc: self.context.training_status.disable(
+                    self.generation_index, "training_finish", exc
+                )
+            )
             if int(open_handles.get("cancel", 0)):
                 raise RuntimeError(
                     "program generation cannot commit while evaluation handles remain "
@@ -712,7 +730,10 @@ def _program_diagnostics(
 ) -> OptimizationResult:
     diagnostics = dict(result.diagnostics)
     if generation.training_status.error:
-        diagnostics["surrogate_training_data_error"] = generation.training_status.error
+        diagnostics["surrogate_disabled_reason"] = generation.training_status.error
+        diagnostics["surrogate_failure_stage"] = generation.training_status.failure_stage
+        if generation.training_status.failure_stage == "training_data":
+            diagnostics["surrogate_training_data_error"] = generation.training_status.error
         diagnostics["surrogate_disabled_generation"] = (
             generation.training_status.disabled_generation
         )

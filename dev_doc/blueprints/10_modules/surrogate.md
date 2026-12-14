@@ -202,10 +202,20 @@ digest, while dtype, shape, row order, duplicates, status, mask, or numeric cont
 changes it. Source identity, lineage, and optional transform ID change only the
 provenance digest.
 
-For program evidence, a failed schema or numeric input check marks that run
-unavailable for assistance and returns zero training rows. Further requests
-from the run skip decoding. Standalone calls remain strict. Row identity and
-selection errors stay separate from sample compatibility.
+For program evidence any failure in training-only materialization, including an
+invalid row request, disables assistance and returns zero training rows. Later
+requests skip decoding. Standalone materialization stays strict. Publication
+errors occur outside this boundary.
+
+Conditional INR opts into a second compatibility check after an exact template
+mismatch. `conditional_inr/grids.py` preserves field order, main keys, rank,
+dtypes, units, static data and metadata. Only sampling extents and physical
+axis vectors may vary. Require finite numeric 1D axes of the corresponding
+length, using positional indices when absent. Bind each ordered grid into the
+schema digest. `conditional_inr/native.py` prepares query rows without padding
+or interpolation, preserves dense handling on shared grids and gives each
+design equal influence on variable-field normalization. Use the first training
+grid for reconstructed rawData and current-cost projection.
 
 The materializer shares immutable samples across views and generations while
 consumers retain them. Static axes and metadata belong to exact schema templates.
@@ -238,8 +248,9 @@ owned structured samples into the retained named training bundle; it does not
 reopen history or a campaign session. Posterior sampler schema recovery also
 requires that caller-owned value. RawData fields are flattened
 into query-aligned numeric slots with schema/axis identity; target scaling handles
-constant or near-constant fields. Each query position is centered by its recorded
-mean and divided by its recorded standard deviation with a configured floor.
+constant or near-constant fields. Shared grids use a mean and standard deviation per position. A varying
+field uses one center and scale across its designs and at most three coordinate
+axes normalized over their joint extents. Both respect the configured floor.
 Normalized design inputs are centered to `[-1, 1]`, and the conditional decoder has
 an unbounded linear output in standard-score space so useful rawData extrapolation
 is not clipped to observed extrema. Training targets are only recorded real rows or
@@ -260,9 +271,9 @@ original normalized coordinates and scaler entries. Between stored values, only
 the per-coordinate target mean/scale is linearly interpolated before inverse
 scaling; the decoder itself is evaluated at the requested coordinate. Values
 outside the stored axis range are decoder extrapolation, with endpoint-clamped
-scaler values. This query path is additive: training, checkpoint serialization,
-full-grid reconstruction, optimizer prediction, and audit behavior remain
-unchanged.
+scaler values. For a variable field the stored
+center and scale are constant across the grid. The viewer evaluates the decoder
+at the measured coordinates for each comparison.
 
 Ensemble members may bootstrap real rows and use configured latent, embedding,
 Fourier-feature, hidden-layer, batch, optimizer, and non-finite policies. A sparse

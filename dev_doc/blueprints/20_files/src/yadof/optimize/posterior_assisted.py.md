@@ -25,15 +25,13 @@
 ## Failure and invariants
 
 - Check the run's training status before testing readiness or creating draws.
-  Rejected training data requires full real search for all remaining selections.
-- Static/runtime scientific blockers, missing baseline/state, projection/backend
-  failure, or configured soft support failure use a complete real-search fallback.
-- Configured support rejection propagates. Evaluation/finalization/recording are
-  absent from `select_generation()`; the workspace program owns them outside the
-  selection catch, so recording failure aborts.
+  Model validation, prediction, acquisition and support exceptions disable
+  assistance for subsequent selections in a program. Standalone support
+  validation remains explicit. Missing baseline or state and unmet scientific
+  prerequisites use ordinary real search without disabling later fits.
 - Predicted rawData/costs never enter history and are never retained in metadata.
   Explicit training is controlled independently by the workspace program after it
   starts real evaluation.
 - `JointObjectiveSamples` never becomes deterministic `PredictedCostRows`; qNEHVI
-  support/configuration hard stops and common evaluator/recorder failures stay
-  outside soft selection catches.
+  acquisition errors follow the program guard. Evaluation, finalization and
+  recording remain outside selection catches.

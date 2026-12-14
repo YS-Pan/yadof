@@ -106,7 +106,8 @@ Other retained adaptations:
   start batch. State remains reconstructible at generation boundaries without
   pickling private pymoo objects.
 
-Ordinary unavailable/stale fitted models can fall back to real selection.
-`SurrogateContractError` is a fatal implementation/interface error. A simulation
+An unavailable or stale model can use real selection during warmup. A
+`SurrogateContractError` or other model exception in program selection disables
+assistance for the rest of the run. Standalone component calls still raise. A simulation
 oracle represents only declared physical failures as invalid `+inf` predictions;
 finite all-one cost vectors remain legitimate results.

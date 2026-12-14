@@ -168,7 +168,8 @@ unique, and returned to the workspace program as a selection DTO.
 Selection/projection/backend
 exceptions and configured support fallback discard all derived choices and run the
 same shared full-real primitive used by real-only/GPSAF fallback. Configured support
-rejection propagates. The workspace program performs real evaluation,
+rejection from acquisition disables assistance in a program. Standalone validation
+still raises. The workspace program performs real evaluation,
 finalization, recording, and commit outside the selector and fallback catch, so
 recorder failure still aborts the campaign.
 
@@ -222,11 +223,14 @@ identity-joined committed history and current seeds.
 ## Failure behavior
 
 Each run shares one training status across generation contexts and program
-evidence views. On the first training schema or numeric rejection, bypass GPSAF
-error bootstrap, model freshness, prediction, posterior exploitation and further
-fits for the rest of that command. Reuse the normal full-real search with the
-same seeds and budget. Persist the first reason and generation in diagnostics.
-Warmup and ordinary transient model unavailability remain generation-local.
+evidence views. On the first guarded model exception or failed training status,
+bypass model initialization, error estimation, freshness checks, prediction,
+posterior exploitation and further fits for this command. Drain any started
+training, including registered background fits. Use the normal full-real
+search with the same seeds and budget. Persist the first stage, reason and
+generation. Warmup, ordinary lag and unmet scientific prerequisites remain
+generation-local. Real search, evaluation, recording and interrupts retain
+their own error semantics.
 
 Individual infinite rows remain in shape and may be handled by optimizer mechanics.
 Optional strict mode stops immediately after an all-infinite generation and reports

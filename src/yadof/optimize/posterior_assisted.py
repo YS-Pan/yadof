@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+import json
 import math
 import random
 from types import MappingProxyType
@@ -249,26 +250,32 @@ class PosteriorAssistedSelector:
     ) -> PosteriorGenerationSelection:
         """Select candidates without owning evaluation, training, or commit."""
 
-        if not isinstance(training_data, SurrogateTrainingData):
-            raise TypeError(
-                "posterior selection requires explicit SurrogateTrainingData"
-            )
-        self.validate(context.config, context.problem)
         diagnostics = _search_diagnostics(self, context)
-        if error := run_training_status(context).error:
+        status = run_training_status(context)
+        if not status.error:
+            try:
+                if not isinstance(training_data, SurrogateTrainingData):
+                    raise TypeError("posterior selection requires explicit SurrogateTrainingData")
+                self.validate(context.config, context.problem)
+                static_identity = dict(
+                    require_posterior_exploitation_surrogate(
+                        self.surrogate
+                    ).exploitation_semantic_identity(context.config, context.problem)
+                )
+                json.dumps(static_identity, allow_nan=False)
+                exploitation_ready = _static_exploitation_ready(static_identity)
+            except Exception as exc:
+                status.disable(context.generation_index, "posterior_validation", exc)
+        if status.error:
             return self._real_fallback_selection(
                 context,
                 diagnostics,
-                reason="invalid-surrogate-training-data",
-                detail=error,
+                reason=("invalid-surrogate-training-data" if status.failure_stage == "training_data"
+                        else "surrogate-disabled"),
+                detail=status.error,
             )
-        static_identity = dict(
-            require_posterior_exploitation_surrogate(
-                self.surrogate
-            ).exploitation_semantic_identity(context.config, context.problem)
-        )
         diagnostics["exploitation_capability"] = static_identity
-        if not _static_exploitation_ready(static_identity):
+        if not exploitation_ready:
             return self._real_fallback_selection(
                 context,
                 diagnostics,
@@ -294,18 +301,25 @@ class PosteriorAssistedSelector:
                 detail="no unique finite in-contract real Pareto baseline is available",
             )
 
-        freshness = _surrogate_selection_freshness(
-            self.surrogate,
-            context,
-            training_data,
-        )
-        diagnostics.update(freshness)
-        if not _surrogate_state_ready(self.surrogate, context, training_data):
+        try:
+            freshness = _surrogate_selection_freshness(self.surrogate, context, training_data)
+            diagnostics.update(freshness)
+            action = freshness.get("surrogate_training_gate")
+            error = freshness.get("surrogate_training_gate_error")
+            if error or action == "failed":
+                status.disable(context.generation_index, "posterior_freshness", error or action)
+            ready = not status.error and action != "stale" and _surrogate_state_ready(
+                self.surrogate, context, training_data
+            )
+        except Exception as exc:
+            status.disable(context.generation_index, "posterior_readiness", exc)
+            ready = False
+        if not ready:
             return self._real_fallback_selection(
                 context,
                 diagnostics,
                 reason="surrogate-state-unavailable",
-                detail="no trained state is available in the active strategy namespace",
+                detail=status.error or "no trained state is available in the active strategy namespace",
             )
 
         try:
@@ -314,11 +328,12 @@ class PosteriorAssistedSelector:
                 baseline,
                 training_data=training_data,
             )
-        except QNEHVISupportRejected:
-            raise
-        except QNEHVIConfigurationError:
-            raise
         except Exception as exc:  # noqa: BLE001 - selection failures must evaluate real points.
+            if isinstance(exc, (QNEHVISupportRejected, QNEHVIConfigurationError)) and not hasattr(
+                context, "training_status"
+            ):
+                raise
+            status.disable(context.generation_index, "posterior_selection", exc)
             reason = (
                 "configured-acquisition-fallback"
                 if isinstance(exc, QNEHVIFallback)
@@ -857,15 +872,10 @@ def _surrogate_state_ready(
     context: GenerationContext,
     training_data: SurrogateTrainingData,
 ) -> bool:
-    try:
-        if isinstance(surrogate, DeterministicSurrogateComponent):
-            if not isinstance(training_data, SurrogateTrainingData):
-                return False
-            return bool(surrogate.has_trained_state(context, training_data))
-        function = getattr(surrogate, "has_trained_state", None)
-        return True if not callable(function) else bool(function(context))
-    except Exception:
-        return False
+    if isinstance(surrogate, DeterministicSurrogateComponent):
+        return bool(surrogate.has_trained_state(context, training_data))
+    function = getattr(surrogate, "has_trained_state", None)
+    return True if not callable(function) else bool(function(context))
 
 
 def _bounded_error(exc: BaseException) -> str:

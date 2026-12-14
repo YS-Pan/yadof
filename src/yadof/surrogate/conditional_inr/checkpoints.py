@@ -89,7 +89,23 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
 def schema_payload(schema: RawDataSchema | None) -> dict[str, object]:
     if schema is None:
         return {'flat_dim': 0, 'modeled_slots': []}
-    return {'rawdata_item_count': len(schema.templates), 'flat_dim': int(schema.flat_dim), 'query_count': int(schema.coord_table.shape[0]), 'n_fields': int(schema.n_fields), 'modeled_slots': [{'item_index': int(slot.item_index), 'key': slot.key, 'shape': list(slot.shape), 'dtype': slot.dtype, 'start': int(slot.start), 'end': int(slot.end), 'field_id': int(slot.field_id)} for slot in schema.modeled_slots]}
+    slots = []
+    for slot in schema.modeled_slots:
+        item = dict(
+            item_index=int(slot.item_index), key=slot.key, shape=list(slot.shape),
+            dtype=slot.dtype, start=int(slot.start), end=int(slot.end), field_id=int(slot.field_id),
+        )
+        if slot.axis_bounds:
+            item["axis_bounds"] = [list(pair) for pair in slot.axis_bounds]
+        slots.append(item)
+    payload = dict(
+        rawdata_item_count=len(schema.templates), flat_dim=int(schema.flat_dim),
+        query_count=int(schema.coord_table.shape[0]), n_fields=int(schema.n_fields),
+        modeled_slots=slots,
+    )
+    if schema.grid_signature:
+        payload["grid_signature"] = schema.grid_signature
+    return payload
 
 def _write_auxiliary_artifact(state: SurrogateState, staging_dir: Path) -> None:
     arrays: dict[str, np.ndarray] = {'schema_flat_dim': np.asarray(0 if state.schema is None else state.schema.flat_dim, dtype=np.int64), 'training_sample_count': np.asarray(state.sample_count, dtype=np.int64)}

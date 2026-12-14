@@ -99,7 +99,11 @@ for separately authorized real adapter smoke or performance work.
   from optimizer warm start, generation-zero global random initialization,
   surrogate rawData-first training, checkpoint compatibility, intervals, and
   workspace-keyed scheduling;
-- mixed-schema and non-finite training rejection before selection and after
+- independent axis lengths and physical coordinates, implicit axes, unchanged
+  dense grids, field/design weights, real CPU training, lagged checkpoint
+  recovery, measured-coordinate viewer errors and damaged member recovery,
+  model setup, training handle, prediction and posterior exceptions,
+  mixed-schema and non-finite training rejection before selection and after
   evaluation, real-only continuation with preserved budgets, pending training
   cleanup, posterior fallback, fresh resume checks and strict standalone errors;
 - PCA/SVD centered-versus-uncentered per-field mathematics, rank clamp and
@@ -146,7 +150,8 @@ for separately authorized real adapter smoke or performance work.
   warn/fallback/reject, typed current blockers, variance-only rejection, calibrated
   applicability exclusion plus low/boundary real exploration, sampler/readiness
   signature binding, no predicted rawData retention, common real-evaluator handoff,
-  full-real backend fallback, support hard stop, and recorder-failure propagation.
+  full-real backend fallback, standalone support rejection, program assistance
+  shutdown and recorder-failure propagation.
   This validates framework behavior, not acquisition or optimizer performance;
 - CLI/docs, integrated cost/time views including grouped `view all`,
   strict project-only AEDT preview/export, exact OptimizationSetup1 Include/range

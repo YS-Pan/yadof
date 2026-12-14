@@ -34,3 +34,8 @@
   signature or checkpoint compatibility. A future separately selected
   conditional-INR posterior adapter must add its own posterior/backend identity to
   the consuming strategy without rewriting these legacy GPSAF artifacts.
+
+Variable-grid manifests include the ordered grid signature and field bounds in
+the existing schema identity. Omit both extensions for common-grid models. The
+auxiliary archive retains reference queries and inverse scaling. A matching
+committed model with a damaged member fails recovery.

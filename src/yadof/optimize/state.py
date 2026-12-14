@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Mapping
+from typing import Callable, Mapping
 
 from ..workspace import WorkspaceContext, resolve_workspace
 
@@ -131,6 +131,7 @@ def activate_strategy_state(
     strategy_signature: str,
     strategy_identity: Mapping[str, object],
     optimization_source_hash: str,
+    on_surrogate_error: Callable[[Exception], None] | None = None,
 ) -> ActiveStrategyState:
     """Switch one semantic namespace, closing only in-memory retained work."""
 
@@ -141,10 +142,12 @@ def activate_strategy_state(
             from ..surrogate.api import deactivate_workspace
 
             deactivate_workspace(context.root)
-        except ImportError:
-            # Core-only real search cannot own an unavailable optional runtime's
-            # in-memory task. Its disk namespace remains isolated by signature.
-            pass
+        except Exception as exc:
+            # The previous strategy's checkpoints stay in a separate namespace.
+            if on_surrogate_error is not None:
+                on_surrogate_error(exc)
+            elif not isinstance(exc, ImportError):
+                raise
     return write_active_strategy_state(
         context,
         strategy_signature=strategy_signature,

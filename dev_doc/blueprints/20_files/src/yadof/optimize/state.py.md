@@ -27,3 +27,7 @@
   protocol version, posterior/backend version, and all effective posterior
   parameters in this semantic identity. Merely installing the protocol leaves the
   current conditional-INR/GPSAF identity unchanged.
+
+On strategy change, report optional model deactivation exceptions to the run
+when a callback is supplied. Preserve direct-call exceptions and the atomic
+strategy identity and completion writes.

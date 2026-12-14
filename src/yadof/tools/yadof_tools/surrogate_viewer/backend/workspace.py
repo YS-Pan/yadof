@@ -21,7 +21,9 @@ from yadof.surrogate.conditional_inr.checkpoints import (
 from yadof.surrogate.conditional_inr.runtime import strategy_signature_for_workspace
 
 from ..errors import NoCompatibleCheckpointError
-from .checkpoints import CheckpointPredictor, discover_checkpoints
+from .checkpoints import (
+    CheckpointPredictor, ConditionalINRCheckpointPredictor, discover_checkpoints,
+)
 from .rawdata import (
     flatten_samples_for_schema,
     rawdata_dimensions,
@@ -223,8 +225,11 @@ class SurrogateWorkspace:
     def dimensions_for_rawdata(
         self,
         item_index: int,
+        *,
+        job_name: str | None = None,
     ) -> tuple[DimensionSpec, ...]:
-        return rawdata_dimensions(self._template_sample, item_index)
+        sample = self._template_sample if job_name is None else self.load_true_sample(job_name)
+        return rawdata_dimensions(sample, item_index)
 
     def checkpoint_for_generation(
         self,
@@ -313,12 +318,17 @@ class SurrogateWorkspace:
             result = self._real_by_job[str(true_job_name)]
             true_sample = self.load_true_sample(result.job_name)
             true_costs = self.load_true_costs(result, true_sample)
+            if isinstance(predictor, ConditionalINRCheckpointPredictor) and predictor.different_grid(true_sample):
+                mean, members = predictor.on_recorded_grid(
+                    normalized, true_sample, samples[0], tuple(batch[0] for batch in member_batches)
+                )
+                samples, member_batches = (mean,), tuple((row,) for row in members)
         predicted_plot = None
         member_plots = ()
         plot_note = ""
         if (
             plot_request is not None
-            and not self._plot_request_is_on_grid(plot_request)
+            and not self._plot_request_is_on_grid(plot_request, samples[0])
         ):
             predicted_plot, member_plots = predictor.predict_plot(
                 (normalized,),
@@ -343,8 +353,9 @@ class SurrogateWorkspace:
             plot_note=plot_note,
         )
 
-    def _plot_request_is_on_grid(self, request: PlotRequest) -> bool:
-        dimensions = self.dimensions_for_rawdata(request.item_index)
+    @staticmethod
+    def _plot_request_is_on_grid(request: PlotRequest, sample) -> bool:
+        dimensions = rawdata_dimensions(sample, request.item_index)
         fixed = request.fixed_map
         for dimension in dimensions:
             if dimension.index in request.plotted_dimensions:
@@ -517,8 +528,11 @@ class SurrogateWorkspace:
                     for slot in predictor.schema.modeled_slots
                 ),
             )
-            true_flats = true_flat_cache.get(schema_key)
-            if true_flats is None:
+            native = isinstance(predictor, ConditionalINRCheckpointPredictor) and any(
+                predictor.different_grid(sample) for sample in all_raw_samples
+            )
+            true_flats = None if native else true_flat_cache.get(schema_key)
+            if not native and true_flats is None:
                 true_flats = flatten_samples_for_schema(
                     predictor.schema,
                     all_raw_samples,
@@ -534,6 +548,7 @@ class SurrogateWorkspace:
                 progress=progress,
                 progress_offset=completed_predictions,
                 progress_total=total_predictions,
+                **({"observations": all_raw_samples} if native else {}),
             )
             completed_predictions += len(ordered_rows)
 

@@ -411,11 +411,14 @@ class ConditionalINRComponent:
         row_ids=None,
         transform_id: str | None = None,
     ):
-        return _explicit_training_data(
+        from .training import materialize_training_data
+
+        return materialize_training_data(
             dataset,
             cost_table,
             row_ids=row_ids,
             transform_id=transform_id,
+            allow_variable_grids=True,
         )
 
     def ensure_fresh_enough(self, context, training_data):

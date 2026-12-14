@@ -14,7 +14,7 @@ YADOF_OPTIMIZATION_PROGRAM = {
 
 def optimization_program(context):
     search = by_objective_count(single=pymoo_ga(), multi=pymoo_nsga3())
-    surrogate = amplitude_gp(field_workers=2)
+    surrogate = None
     settings = gpsaf_settings(alpha=3, beta=3, gamma=0.5, exploration_fraction=0.1,
                               infill_selection="hypervolume")
     errors = GPSAFErrorState()
@@ -22,13 +22,19 @@ def optimization_program(context):
     with context.run_scope() as run:
         for generation in run.generations():
             with run.generation(generation) as step:
-                # Retain the previous immutable view until materialization finishes,
-                # allowing the campaign's weak rawData index to reuse live arrays.
-                training = surrogate.training_data(step.evidence_dataset(), step.cost_table())
-                if training.sample_count >= surrogate.settings.minimum_training_samples:
-                    surrogate.fit(context.workspace, training, generation_index=generation,
-                                  session=step.context.session, snapshot=step.context.snapshot)
-                initialize_gpsaf_error(surrogate, step.context, training, errors)
+                if not step.context.training_status.error:
+                    if surrogate is None:
+                        surrogate = step.try_surrogate(amplitude_gp, field_workers=2)
+                    if surrogate is not None:
+                        # Retain the previous view until materialization finishes.
+                        training = step.try_surrogate(
+                            surrogate.training_data, step.evidence_dataset(), step.cost_table())
+                        if (training is not None and
+                                training.sample_count >= surrogate.settings.minimum_training_samples):
+                            step.try_surrogate(
+                                surrogate.fit, context.workspace, training, generation_index=generation,
+                                session=step.context.session, snapshot=step.context.snapshot)
+                        initialize_gpsaf_error(surrogate, step.context, training, errors)
                 selected = select_gpsaf_generation(step.context, search=search, surrogate=surrogate,
                     settings=settings, training_data=training, error_state=errors)
                 with start_evaluation(step.prepare_evaluation(selected.population)) as handle:

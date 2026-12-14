@@ -246,11 +246,12 @@ validation, timeout, cleanup, and publication behavior.
 
 ## Failure and recovery
 
-- Training data from a program evidence view must satisfy the shared rawData
-  template and numeric checks. A rejection disables fitting and model-assisted
-  selection for the rest of that run. Subsequent selections use the full real
-  budget and normal history. Already evaluated rows still commit. A new run
-  checks the selected evidence afresh.
+- Validate the selected data against the component contract. Conditional INR can
+  assemble differently sized query rows with one physical frame per field.
+  Any exception confined to guarded model setup, validation, training, recovery,
+  prediction or assisted selection disables assistance until this command ends.
+  Wait for started training and keep original evaluation, budget, history and
+  commit boundaries. A new command rechecks the selected evidence.
 - Candidate preparation, execution, transport, validation, and current-cost
   failures are isolated with the correct objective width. Valid rawData is
   committed as completed evidence before a current-cost failure is reported, so a

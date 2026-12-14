@@ -20,6 +20,8 @@ from ...optimize.state import active_strategy_signature
 
 from .checkpoints import (
     COMPONENT_NAMESPACE,
+    SURROGATE_METHOD,
+    TRAINING_POLICY,
     new_publication_paths,
     resolve_artifact_dir,
     resolve_namespace_manifest_path,
@@ -30,7 +32,10 @@ from .checkpoints import (
     write_checkpoint,
 )
 from .metadata import monotonic_time, now_text, record_training_success
+from .grids import axis_key, coordinates
+from .native import native_training_data
 from .types import (
+    NativeTargets,
     Population,
     RawArraySlot,
     RawDataItem,
@@ -284,20 +289,6 @@ def _metadata_array(metadata: Mapping[str, object]) -> np.ndarray:
     return np.asarray(json.dumps(dict(metadata), ensure_ascii=False), dtype=np.str_)
 
 
-def _normalized_axis(values: np.ndarray) -> np.ndarray:
-    values = np.asarray(values, dtype=np.float64).reshape(-1)
-    if values.size == 0:
-        return values.astype(np.float64)
-    finite = values[np.isfinite(values)]
-    if finite.size == 0:
-        return np.zeros_like(values, dtype=np.float64)
-    lo = float(np.min(finite))
-    hi = float(np.max(finite))
-    if hi <= lo:
-        return np.zeros_like(values, dtype=np.float64)
-    return np.ascontiguousarray(2.0 * (values - lo) / (hi - lo) - 1.0, dtype=np.float64)
-
-
 def _physical_axis_values_for_dim(
     template: Mapping[str, object],
     shape: tuple[int, ...],
@@ -305,35 +296,24 @@ def _physical_axis_values_for_dim(
 ) -> np.ndarray:
     size = int(shape[dim])
     metadata = _metadata_dict(template.get("metadata"))
-    axes = metadata.get("axes")
-    if isinstance(axes, Sequence) and not isinstance(axes, (str, bytes, Mapping)) and dim < len(axes):
-        descriptor = axes[dim]
-        if isinstance(descriptor, Mapping):
-            values_key = descriptor.get("values_key")
-            if isinstance(values_key, str) and values_key in template and _is_numeric_array(template[values_key]):
-                values = np.asarray(template[values_key], dtype=np.float64).reshape(-1)
-                if values.size == size:
-                    return values
+    values_key = axis_key(metadata, dim)
+    if values_key in template and _is_numeric_array(template[values_key]):
+        values = np.asarray(template[values_key], dtype=np.float64).reshape(-1)
+        if values.size == size:
+            return values
     return np.arange(size, dtype=np.float64)
 
 
-def _axis_values_for_dim(template: Mapping[str, object], shape: tuple[int, ...], dim: int) -> np.ndarray:
-    return _normalized_axis(
-        _physical_axis_values_for_dim(template, shape, dim)
-    )
-
-
 def _slot_coordinates(template: Mapping[str, object], slot: RawArraySlot) -> np.ndarray:
-    shape = tuple(int(value) for value in slot.shape)
-    if not shape:
-        return np.zeros((1, 3), dtype=np.float32)
+    axes = tuple(
+        _physical_axis_values_for_dim(template, slot.shape, d)
+        for d in range(len(slot.shape))
+    )
+    return coordinates(axes, slot.axis_bounds or _axis_bounds(axes))
 
-    indices = np.indices(shape, sparse=False)
-    coords = np.zeros((int(np.prod(shape, dtype=np.int64)), 3), dtype=np.float64)
-    for dim in range(min(len(shape), 3)):
-        axis_values = _axis_values_for_dim(template, shape, dim)
-        coords[:, dim] = axis_values[indices[dim].reshape(-1)]
-    return np.ascontiguousarray(coords, dtype=np.float32)
+
+def _axis_bounds(axes):
+    return tuple((float(axis.min()), float(axis.max())) for axis in axes[:3])
 
 
 def _build_query_table(schema: RawDataSchema) -> tuple[np.ndarray, np.ndarray]:
@@ -460,19 +440,8 @@ def predict_rawdata_slot_members_at_coordinates(
             )
 
     target_shape = tuple(int(values.size) for values in targets)
-    query_count = int(np.prod(target_shape, dtype=np.int64)) if target_shape else 1
-    coords = np.zeros((query_count, 3), dtype=np.float64)
-    if target_shape:
-        indices = np.indices(target_shape, sparse=False)
-        for dim in range(min(len(shape), 3)):
-            low = float(np.min(sources[dim]))
-            high = float(np.max(sources[dim]))
-            normalized_axis = (
-                np.zeros_like(targets[dim], dtype=np.float64)
-                if high <= low
-                else 2.0 * (targets[dim] - low) / (high - low) - 1.0
-            )
-            coords[:, dim] = normalized_axis[indices[dim].reshape(-1)]
+    coords = coordinates(targets, slot.axis_bounds or _axis_bounds(sources))
+    query_count = len(coords)
 
     matrix = _x_matrix(normalized_rows)
     scaled = predict_conditional_inr_members(
@@ -503,16 +472,13 @@ def predict_rawdata_slot_members_at_coordinates(
         scaler.scale[slot.start : slot.end],
         dtype=np.float64,
     ).reshape(shape)
-    target_mean = _interpolate_regular_grid(
-        mean_grid,
-        sources,
-        targets,
-    ).reshape(-1)
-    target_scale = _interpolate_regular_grid(
-        scale_grid,
-        sources,
-        targets,
-    ).reshape(-1)
+    if slot.axis_bounds and np.ptp(mean_grid) == 0 and np.ptp(scale_grid) == 0:
+        # Variable fields use one field-wide scaler, even with repeated coordinates.
+        target_mean = mean_grid.ravel()[:1]
+        target_scale = scale_grid.ravel()[:1]
+    else:
+        target_mean = _interpolate_regular_grid(mean_grid, sources, targets).reshape(-1)
+        target_scale = _interpolate_regular_grid(scale_grid, sources, targets).reshape(-1)
     physical = (
         np.asarray(scaled, dtype=np.float64)
         * target_scale[None, None, :]
@@ -531,8 +497,9 @@ def predict_rawdata_slot_members_at_coordinates(
 
 
 def _flatten_raw_samples(
-    raw_samples: tuple[RawSample, ...], *, constant_atol: float = 1e-12
-) -> tuple[RawDataSchema | None, np.ndarray]:
+    raw_samples: tuple[RawSample, ...], *, constant_atol: float = 1e-12,
+    scale_floor: float = 1e-6,
+) -> tuple[RawDataSchema | None, np.ndarray | NativeTargets]:
     samples = _normalize_samples(raw_samples)
     if not samples:
         return None, np.zeros((0, 0), dtype=np.float64)
@@ -555,6 +522,11 @@ def _flatten_raw_samples(
         {str(key): _copy_template_value(value) for key, value in item.items()}
         for item in samples[0]
     )
+    native = native_training_data(
+        samples, templates, constant_atol=constant_atol, scale_floor=scale_floor
+    )
+    if native is not None:
+        return native
     modeled_slots: list[RawArraySlot] = []
     columns: list[np.ndarray] = []
     offset = 0
@@ -563,7 +535,7 @@ def _flatten_raw_samples(
     for item_index, template in enumerate(templates):
         keys = tuple(template.keys())
         for sample in samples:
-            if tuple(sample[item_index].keys()) != keys:
+            if sample[item_index].keys() != template.keys():
                 raise ValueError("all surrogate rawData items must share the same keys")
 
         for key in keys:
@@ -799,11 +771,10 @@ def train_with_config(
 
     x = _x_matrix(data.normalized_variables)
     schema, y = _flatten_raw_samples(
-        data.raw_data, constant_atol=settings.constant_atol
+        data.raw_data, constant_atol=settings.constant_atol, scale_floor=settings.target_scale_floor
     )
     trainable = bool(
         x.shape[0] >= 2
-        and y.shape[1] > 0
         and schema is not None
         and schema.n_fields > 0
     )
@@ -843,18 +814,20 @@ def train_with_config(
         "raw_sample_count_before_filter": int(raw_sample_count),
         "dropped_nonfinite_samples": int(dropped_nonfinite_samples),
         "nonfinite_drop_threshold": nonfinite_threshold,
-        "query_count": int(y.shape[1]),
+        "query_count": schema.flat_dim if schema else 0,
         "device": "",
         "skipped": True,
         "skip_reason": "no varying rawData slots or not enough samples",
     }
 
     if trainable:
-        scaler = _fit_scaler(
-            y, scale_floor=settings.target_scale_floor
-        )
+        if isinstance(y, NativeTargets):
+            scaler = y.scaler
+            y_scaled = y.rows
+        else:
+            scaler = _fit_scaler(y, scale_floor=settings.target_scale_floor)
+            y_scaled = scaler.transform(y)
         device = _select_device(settings.device)
-        y_scaled = scaler.transform(y)
         model, history = fit_deep_ensemble_conditional_inr(
             input_dim=int(x.shape[1]),
             n_fields=int(schema.n_fields),
@@ -873,7 +846,10 @@ def train_with_config(
         history["raw_sample_count_before_filter"] = int(raw_sample_count)
         history["dropped_nonfinite_samples"] = int(dropped_nonfinite_samples)
         history["nonfinite_drop_threshold"] = nonfinite_threshold
-        history["target_scaler"] = "per_query_mean_standard_deviation"
+        history["target_scaler"] = (
+            "native_field_equal_design_weight" if isinstance(y, NativeTargets)
+            else "per_query_mean_standard_deviation"
+        )
     else:
         staged_artifact_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1027,29 +1003,13 @@ def _recover_latest_state(
         data, threshold=settings.max_nonfinite_fraction
     )
     x = _x_matrix(data.normalized_variables)
-    schema, current_flat = _flatten_raw_samples(
-        data.raw_data, constant_atol=settings.constant_atol
-    )
-    trainable = bool(
-        x.shape[0] >= 2
-        and current_flat.shape[1] > 0
-        and schema is not None
-        and schema.n_fields > 0
-    )
-    if not trainable:
+    if x.shape[0] < 2:
         return None
-    train_cfg = _train_config_from_settings(settings) if trainable else None
+    train_cfg = _train_config_from_settings(settings)
     parameter_definition_signature = (
         job_template_api.get_parameter_definition_signature(config.workspace)
     )
     strategy_signature = strategy_signature_for_workspace(config.workspace)
-    expected_signature = semantic_state_signature(
-        strategy_signature=strategy_signature,
-        parameter_names=data.parameter_names,
-        parameter_definition_signature=parameter_definition_signature,
-        schema=schema,
-        train_cfg=train_cfg,
-    )
     namespace_dir = (
         checkpoint_dir
         / "runs"
@@ -1058,22 +1018,49 @@ def _recover_latest_state(
         / COMPONENT_NAMESPACE
     )
     candidates = sorted(namespace_dir.glob("generation_*.json"), reverse=True)
+    current_count = None
     for checkpoint_path in candidates:
-        try:
-            return _recover_state_from_checkpoint(
-                config,
-                checkpoint_path,
-                data=data,
-                x=x,
-                schema=schema,
-                current_flat=current_flat,
-                train_cfg=train_cfg,
-                parameter_definition_signature=parameter_definition_signature,
-                expected_signature=expected_signature,
-                device_name=settings.device,
-            )
-        except (OSError, TypeError, ValueError, KeyError, json.JSONDecodeError):
+        payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        if (payload.get("surrogate_method") != SURROGATE_METHOD
+                or payload.get("training_policy") != TRAINING_POLICY):
             continue
+        payload = validate_manifest_identity(payload)
+        if not payload.get("member_count") or payload["train_cfg"] != asdict(train_cfg):
+            continue
+        # A lagged fit precedes the latest completed batch. Rebuild its original
+        # physical frame, including a common grid before the first unequal batch.
+        count = int(payload["sample_count"])
+        if count < 2 or count > len(data.raw_data):
+            continue
+        if count != current_count:
+            schema, _ = _flatten_raw_samples(
+                data.raw_data[:count], constant_atol=settings.constant_atol,
+                scale_floor=settings.target_scale_floor,
+            )
+            current_count = count
+        if schema is None or not schema.n_fields:
+            continue
+        expected_signature = semantic_state_signature(
+            strategy_signature=strategy_signature, parameter_names=data.parameter_names,
+            parameter_definition_signature=parameter_definition_signature,
+            schema=schema, train_cfg=train_cfg,
+        )
+        if payload["state_signature"] != expected_signature:
+            continue
+        # A broken matching artifact is a model failure. Do not silently use
+        # an older fit when selection should switch to real search.
+        return _recover_state_from_checkpoint(
+            config,
+            checkpoint_path,
+            payload=payload,
+            data=data,
+            x=x,
+            schema=schema,
+            train_cfg=train_cfg,
+            parameter_definition_signature=parameter_definition_signature,
+            expected_signature=expected_signature,
+            device_name=settings.device,
+        )
     return None
 
 
@@ -1081,18 +1068,15 @@ def _recover_state_from_checkpoint(
     config: LoadedConfig,
     checkpoint_path: Path,
     *,
+    payload: dict[str, object],
     data: TrainingData,
     x: np.ndarray,
     schema: RawDataSchema | None,
-    current_flat: np.ndarray,
     train_cfg: INRTrainConfig | None,
     parameter_definition_signature: Mapping[str, object],
     expected_signature: str,
     device_name: str,
 ) -> SurrogateState:
-    payload = validate_manifest_identity(
-        json.loads(checkpoint_path.read_text(encoding="utf-8"))
-    )
     if str(payload["state_signature"]) != expected_signature:
         raise ValueError("surrogate checkpoint state signature is not current")
     strategy_signature = strategy_signature_for_workspace(config.workspace)
@@ -1166,7 +1150,7 @@ def _recover_state_from_checkpoint(
     ):
         raise ValueError("current workspace rawData queries do not match checkpoint")
 
-    if train_cfg is None or current_flat.shape[1] == 0:
+    if train_cfg is None or schema.flat_dim == 0:
         raise ValueError("checkpoint does not describe a trainable surrogate state")
     device = _select_device(device_name)
     scaler = TargetScaler(
@@ -1264,28 +1248,14 @@ def predict_population(
         config.workspace, predicted_raw, normalized_population
     )
 
-    member_costs = []
-    for member_idx in range(member_flats.shape[0]):
-        try:
-            member_raw = _raw_samples_from_flat(state.schema, member_flats[member_idx])
-            member_costs.append(
-                np.asarray(
-                    _costs_from_raw(
-                        config.workspace, member_raw, normalized_population
-                    ),
-                    dtype=np.float64,
-                )
-            )
-        except Exception:
-            continue
-    if member_costs:
-        member_cost_matrix = np.stack(member_costs, axis=0)
-        interval_lower = np.min(member_cost_matrix, axis=0)
-        interval_upper = np.max(member_cost_matrix, axis=0)
-    else:
-        fallback = np.asarray(costs, dtype=np.float64)
-        interval_lower = fallback
-        interval_upper = fallback
+    member_cost_matrix = np.asarray([
+        _costs_from_raw(
+            config.workspace, _raw_samples_from_flat(state.schema, member), normalized_population
+        )
+        for member in member_flats
+    ], dtype=np.float64)
+    interval_lower = np.min(member_cost_matrix, axis=0)
+    interval_upper = np.max(member_cost_matrix, axis=0)
 
     out = []
     for row_idx, cost_row in enumerate(costs):

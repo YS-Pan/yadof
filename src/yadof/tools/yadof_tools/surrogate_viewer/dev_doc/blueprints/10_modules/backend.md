@@ -101,3 +101,7 @@ Package-internal imports from `yadof.surrogate.conditional_inr` and
 intentional method-adapter boundaries. They
 may change with the owning surrogate/rawData implementation, but must not leak into
 UI modules or become an external viewer API.
+
+Keep reference-grid cost projection separate from measured-grid rawData
+comparison. When designs have unequal axes, stream each comparison on its own
+grid. Training data, checkpoint files and the real record remain read-only.

@@ -16,9 +16,10 @@ from typing import Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 import numpy as np
 
-from ..job_template.rawdata_contract import RawDataContractError, resolve_main_array_key
+from ..job_template.rawdata_contract import resolve_main_array_key
 from ..job_template.rawdata_template import (
     RawDataSchemaTemplate,
+    RawDataTemplateError,
     StructuredRawDataSample,
 )
 from ..recorded_data.dataset import EvidenceDataset, EvidenceState, InterpretationStatus
@@ -34,11 +35,33 @@ class TrainingDataValidationError(ValueError):
 
 @dataclass(slots=True)
 class RunTrainingStatus:
-    """Run-local data rejection and ownership of an outstanding training request."""
+    """Latch the first model failure until this optimization command ends."""
 
     error: str = ""
     disabled_generation: int | None = None
     finish_required: bool = False
+    failure_stage: str = "training_data"
+
+    def disable(self, generation: int, stage: str, reason: Exception | str) -> None:
+        if self.error:
+            return
+        if isinstance(reason, Exception):
+            try:
+                reason = f"{type(reason).__name__}: {reason}"
+            except Exception:
+                reason = type(reason).__name__
+        self.error = " ".join(reason.split())[:512] or "surrogate failed"
+        self.disabled_generation = generation
+        self.failure_stage = stage
+        if os.environ.get("YADOF_PROGRESS", "").strip().lower() in {"1", "true", "yes", "on"}:
+            try:
+                print(
+                    f"[yadof] Generation {generation} surrogate {stage} failed. "
+                    f"Continuing without a surrogate for this run. {self.error}",
+                    flush=True,
+                )
+            except (OSError, ValueError):
+                pass  # Diagnostics still retain the reason if stdout is closed.
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -63,6 +86,7 @@ class SurrogateTrainingData:
     lineage: tuple[tuple[Mapping[str, object], ...], ...] = ()
     record_metadata: tuple[Mapping[str, object], ...] = ()
     transform_id: str | None = None
+    allow_variable_grids: bool = field(default=False, kw_only=True)
     schema_signature: str = field(init=False)
     content_digest: str = field(init=False)
     provenance_digest: str = field(init=False)
@@ -153,8 +177,26 @@ class SurrogateTrainingData:
             )
         else:
             template = RawDataSchemaTemplate.from_items(samples[0])
-            samples = tuple(template.validate_sample(sample) for sample in samples)
-            schema_signature = template.signature
+            try:
+                samples = tuple(template.validate_sample(sample) for sample in samples)
+                schema_signature = template.signature
+            except RawDataTemplateError:
+                if not self.allow_variable_grids or any(
+                    sample.field_selectors != template.field_selectors for sample in samples
+                ):
+                    raise
+                from .conditional_inr.grids import variable_grid_signature
+
+                schema_signature = variable_grid_signature(
+                    (sample.cost_items() for sample in samples),
+                    tuple(item.filename for item in samples[0].items),
+                )
+            else:
+                if self.allow_variable_grids:
+                    from .conditional_inr.grids import physical_axes
+
+                    for item in samples[0].items:
+                        physical_axes(item.payload)
             _validate_numeric_targets(samples)
 
         content_digest = _training_content_digest(
@@ -203,28 +245,23 @@ def materialize_training_data(
     *,
     row_ids: Sequence[str] | None = None,
     transform_id: str | None = None,
+    allow_variable_grids: bool = False,
 ) -> SurrogateTrainingData:
-    """Materialize successful rows, disabling assistance on invalid program data."""
+    """Materialize successful rows with a run-local boundary for model failures."""
 
+    args = dataset, cost_table, row_ids, transform_id, allow_variable_grids
     if not isinstance(dataset, ProgramEvidenceDataset):
-        return _materialize_training_data(dataset, cost_table, row_ids, transform_id)
+        return _materialize_training_data(*args)
 
     status = dataset.training_status
     if not status.error:
         try:
-            return _materialize_training_data(dataset, cost_table, row_ids, transform_id)
-        except (RawDataContractError, TrainingDataValidationError) as exc:
-            status.error = f"{type(exc).__name__}: {' '.join(str(exc).split())}"[:512]
-            status.disabled_generation = dataset.generation_index
-            if os.environ.get("YADOF_PROGRESS", "").strip().lower() in {"1", "true", "yes", "on"}:
-                print(
-                    f"[yadof] Generation {dataset.generation_index} training data failed "
-                    f"validation. Continuing without a surrogate for this run. {status.error}",
-                    flush=True,
-                )
+            return _materialize_training_data(*args)
+        except Exception as exc:
+            status.disable(dataset.generation_index, "training_data", exc)
 
     # No partial training set. The run status also bars reuse of a previous fit.
-    return SurrogateTrainingData(dataset.parameter_names, (), (), transform_id=transform_id)
+    return SurrogateTrainingData(dataset.parameter_names, (), ())
 
 
 def _materialize_training_data(
@@ -232,6 +269,7 @@ def _materialize_training_data(
     cost_table,
     row_ids: Sequence[str] | None,
     transform_id: str | None,
+    allow_variable_grids: bool,
 ) -> SurrogateTrainingData:
     evidence_lookup = {row.row_id: row for row in dataset.rows}
     cost_lookup = {row.row_id: row for row in cost_table.rows}
@@ -288,11 +326,12 @@ def _materialize_training_data(
         lineage=tuple(lineage_rows),
         record_metadata=tuple(metadata_rows),
         transform_id=transform_id,
+        allow_variable_grids=allow_variable_grids,
     )
 
 
 class SurrogateContractError(RuntimeError):
-    """A prediction implementation/interface failure that must not become fallback."""
+    """A model contract violation. Optimizers can continue with real search."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,7 +640,15 @@ class TrainingHandle:
                     daemon=False,
                 )
                 self._owner = owner
-                owner.start()
+                try:
+                    owner.start()
+                except BaseException as exc:
+                    self._failure = exc
+                    self._terminal_state = self._state = TrainingHandleState.FAILED
+                    self._runner = None
+                    self._condition.notify_all()
+                    self._release()
+                    raise
                 return self
             if self._state == TrainingHandleState.COMPLETED:
                 return self

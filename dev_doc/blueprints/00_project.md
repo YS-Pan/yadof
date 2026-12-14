@@ -74,8 +74,8 @@ local/distributed remain file-backed prepared-job transports.
     predicted rawData.
 13. Keep discrete qNEHVI exploitation separate from explicit real exploration and
     send their one combined unique population through the common real evaluator;
-    scientific blockers and soft selection failures use a complete real-search
-    fallback without changing GPSAF.
+    scientific blockers use complete real search for this generation. Model
+    exceptions during selection disable assistance for the rest of the run.
 14. Maintain a versioned surrogate evidence and release program. CAE representation,
     prediction, coordinate, and resource results remain continuous, case- and
     use-case-specific evidence rather than one all-cell performance gate. Exact
@@ -216,9 +216,10 @@ Submit-side code restores and validates rawData independently before persistence
 
 Parameter assignment, fast worker/task, preparation, workflow, timeout, submit,
 hold, archive, rawData validation and cost failures remain per individual.
-Failure to publish accepted evidence stops the campaign. A training-data
-validation failure in a program view disables model assistance for the rest of
-that run while real search, evaluation and recording continue. A
+Failure to publish accepted evidence stops the campaign. Conditional INR can
+learn on each design's own sampling grid. Any model-only exception inside
+program helpers disables assistance for that command while real search,
+evaluation and recording continue. A
 crashed, timed-out or cancelled fast worker tree is killed and replaced. Declared
 physical failures retain a usable resident session; other task errors replace it.
 Compatible campaign-owned sessions survive generations and close before snapshot

@@ -152,15 +152,20 @@ def start_training(
                 settings=_settings,
                 generation_index=generation,
             )
+        schedule.last_error = ""
         owned_snapshot = create_generation_snapshot(config)
-        future = _EXECUTOR.submit(
-            _train_in_background,
-            owned_snapshot.config,
-            generation,
-            _training_data,
-            _settings,
-            _random_seed,
-        )
+        try:
+            future = _EXECUTOR.submit(
+                _train_in_background,
+                owned_snapshot.config,
+                generation,
+                _training_data,
+                _settings,
+                _random_seed,
+            )
+        except BaseException:
+            owned_snapshot.close()
+            raise
         schedule.pending = future
         schedule.pending_generation = generation
         finalized = schedule.finalized = threading.Event()
@@ -377,6 +382,13 @@ def _training_done(
     try:
         state = future.result()
     except Exception as exc:  # noqa: BLE001 - preserve failure metadata and state.
+        error = f"{exc.__class__.__name__}: {exc}"
+        with _LOCK:
+            schedule = _SCHEDULES.get(key)
+            if schedule is not None and future is schedule.pending:
+                schedule.last_error = error
+                schedule.pending = None
+                schedule.pending_generation = None
         surrogate_metadata.record_training_failure(
             config.workspace,
             generation_index=int(generation_index),
@@ -385,15 +397,6 @@ def _training_done(
                 config.workspace
             ),
         )
-        error = f"{exc.__class__.__name__}: {exc}"
-        with _LOCK:
-            schedule = _SCHEDULES.get(key)
-            if schedule is None:
-                return
-            schedule.last_error = error
-            if future is schedule.pending:
-                schedule.pending = None
-                schedule.pending_generation = None
         return
 
     usable = runtime._is_usable_state(state)

@@ -58,3 +58,8 @@ callback, outer batch size, and CUDA sample batch. It returns arrays shaped:
 Sampling UI defaults and batching may change. Stable contracts are explicit
 workspace scope, current-cost interpretation, identical rows across checkpoints,
 axis ordering, full-completion publication, and no writes.
+
+For a comparison against a recorded job use its measured axes. Retain the
+checkpoint reference grid for ordinary predictions and cost projection. Pass
+individual observations to the audit for mixed grids, preserving dense batches
+for aligned history.

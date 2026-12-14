@@ -61,3 +61,8 @@ Checkpoint format/method/policy changes require an explicit coordinated reader
 change; they are not guessed. Parameter/schema compatibility, current-cost
 calculation, per-item reduction, cancellation checks, and device fallback behavior
 should remain explicit.
+
+Restore optional physical bounds and grid identities. Check the static layout
+before decoding a different observation grid. Predict modeled targets at the
+requested measurement coordinates and retain the observed counts per item.
+Only fixed template fields can use the template's stored values.

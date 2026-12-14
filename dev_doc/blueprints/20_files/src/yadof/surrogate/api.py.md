@@ -99,3 +99,7 @@
 
 ## Mutability Profile
 - Add public surrogate functions here only when another core module needs them.
+
+Only the Conditional INR training materializer opts into variable sampling grids.
+Its posterior wrapper delegates materialization with the same contract. Other
+components retain their exact-template defaults.

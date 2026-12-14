@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from .modeling import INRTrainConfig
+from .grids import QueryRow
 
 
 Population = tuple[tuple[float, ...], ...]
@@ -31,6 +32,7 @@ class RawArraySlot:
     start: int
     end: int
     field_id: int
+    axis_bounds: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class RawDataSchema:
     flat_dim: int
     coord_table: np.ndarray
     field_ids: np.ndarray
+    grid_signature: str = ""
 
     @property
     def n_fields(self) -> int:
@@ -59,6 +62,12 @@ class TargetScaler:
 
     def inverse_members(self, values: np.ndarray) -> np.ndarray:
         return np.ascontiguousarray(values * self.scale[None, None, :] + self.mean[None, None, :], dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class NativeTargets:
+    rows: tuple[QueryRow, ...]
+    scaler: TargetScaler
 
 
 @dataclass(frozen=True)

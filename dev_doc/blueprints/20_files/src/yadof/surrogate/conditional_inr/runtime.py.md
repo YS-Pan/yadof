@@ -13,7 +13,8 @@
   mutating its checkpoint schema.
 - Pass only compatible recorded real rows and their query-table field identities to
   modeling; runtime does not create synthetic targets or task-owned weights.
-- Fit a float64 per-query mean/standard-deviation scaler with the component floor;
+- Keep the dense common-grid path and use native query rows for differing grids.
+  Fit float64 scaling per shared position or per varying field with the component floor,
   inverse-scale every linear model output back to physical rawData before current
   task cost calculation.
 - Train the INR ensemble through `modeling.py`.
@@ -40,7 +41,10 @@
   return can recover a retained publication even when the root convenience pointer
   names another strategy. Incompatible/inactive artifacts are left untouched and cause
   cold-train behavior.
-- Stored-grid queries reuse the exact legacy coordinate normalization and scaler
+- For a lagged publication rebuild the recorded training prefix and verify its
+  complete grid signature and bounds. Missing or corrupt matching artifacts
+  and member projection exceptions propagate to the model guard.
+- Stored-grid queries reuse the original coordinate normalization and scaler
   entries. Off-grid queries linearly interpolate target mean/scale, clamp scaler
   extrapolation to endpoint values, and leave the decoder coordinate unclipped.
 - Current INR checkpoints encode three rawData coordinate columns. Dimensions

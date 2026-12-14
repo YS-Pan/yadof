@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from types import MappingProxyType
 from typing import Mapping
 
@@ -56,68 +57,72 @@ def select_gpsaf_generation(
 ) -> GPSAFGenerationSelection:
     """Select real candidates without owning evaluation, training, or commit."""
 
-    if not isinstance(training_data, SurrogateTrainingData):
-        raise TypeError("GPSAF selection requires explicit SurrogateTrainingData")
-    if not isinstance(surrogate, DeterministicSurrogateComponent):
-        raise TypeError(
-            "GPSAF selection requires a DeterministicSurrogateComponent"
-        )
     search.validate(generation.config, generation.problem)
-    surrogate.validate(generation.config, generation.problem)
-
+    status = run_training_status(generation)
     size = generation.population_size
     seed = generation.random_seed
     history = generation.history
     errors = error_state if error_state is not None else GPSAFErrorState()
-    error_scales = errors.for_interpretation(generation.snapshot.interpretation_fingerprint)
     diagnostics: dict[str, object] = {
         "surrogate_alpha": settings.alpha,
         "surrogate_beta": settings.beta,
         "surrogate_gamma": settings.gamma,
         "exploration_fraction": settings.exploration_fraction,
         "infill_selection": settings.infill_selection,
-        "surrogate_training_content_digest": training_data.content_digest,
-        "surrogate_training_provenance_digest": training_data.provenance_digest,
-        "surrogate_training_row_ids": training_data.row_ids,
-        "surrogate_component": dict(
-            surrogate.semantic_identity(generation.config, generation.problem)
-        ),
-        **errors.diagnostics(),
     }
     population = None
-    if error := run_training_status(generation).error:
-        diagnostics["surrogate_mode"] = "disabled_invalid_training_data"
-        diagnostics["surrogate_error"] = error
-    elif not _surrogate_requested(settings):
+    if not _surrogate_requested(settings):
         diagnostics["surrogate_mode"] = "disabled_by_gpsaf_parameters"
-    elif not history:
-        diagnostics["surrogate_mode"] = "warmup_no_history"
-    else:
-        freshness = assess_surrogate_selection_freshness(
-            surrogate,
-            generation,
-            training_data,
-        )
-        diagnostics.update(freshness.diagnostics())
-        if freshness.ready:
-            population, surrogate_info = surrogate_population(
-                history,
-                generation_context=generation,
-                search=search,
-                surrogate=surrogate,
-                generation_index=generation.generation_index,
-                population_size=size,
-                seed=seed,
-                settings=settings,
-                training_data=training_data,
-                error_scales=error_scales,
+    elif not status.error:
+        stage = "validation"
+        try:
+            if not isinstance(training_data, SurrogateTrainingData):
+                raise TypeError("GPSAF selection requires explicit SurrogateTrainingData")
+            if not isinstance(surrogate, DeterministicSurrogateComponent):
+                raise TypeError("GPSAF selection requires a DeterministicSurrogateComponent")
+            surrogate.validate(generation.config, generation.problem)
+            identity = dict(surrogate.semantic_identity(generation.config, generation.problem))
+            json.dumps(identity, allow_nan=False)
+            error_scales = errors.for_interpretation(generation.snapshot.interpretation_fingerprint)
+            diagnostics.update(
+                surrogate_component=identity,
+                surrogate_training_content_digest=training_data.content_digest,
+                surrogate_training_provenance_digest=training_data.provenance_digest,
+                surrogate_training_row_ids=training_data.row_ids,
+                **errors.diagnostics(),
             )
-        else:
-            surrogate_info = {
-                "surrogate_error": "no_fresh_trained_surrogate",
-                "surrogate_mode": "waiting_for_explicit_training",
-            }
-        diagnostics.update(surrogate_info)
+            if not history:
+                diagnostics["surrogate_mode"] = "warmup_no_history"
+            else:
+                stage = "freshness"
+                freshness = assess_surrogate_selection_freshness(surrogate, generation, training_data)
+                diagnostics.update(freshness.diagnostics())
+                if freshness.error or freshness.action == "failed":
+                    status.disable(generation.generation_index, stage, freshness.error)
+                elif not freshness.ready:
+                    diagnostics.update(
+                        surrogate_error="no_fresh_trained_surrogate",
+                        surrogate_mode="waiting_for_explicit_training",
+                    )
+                else:
+                    stage = "selection"
+                    population, info = surrogate_population(
+                        history, generation_context=generation, search=search,
+                        surrogate=surrogate, generation_index=generation.generation_index,
+                        population_size=size, seed=seed, settings=settings,
+                        training_data=training_data, error_scales=error_scales,
+                    )
+                    diagnostics.update(info)
+        except Exception as exc:
+            status.disable(generation.generation_index, stage, exc)
+    if status.error:
+        population = None
+        diagnostics.pop("_prediction_rows", None)
+        diagnostics["surrogate_mode"] = (
+            "disabled_invalid_training_data" if status.failure_stage == "training_data"
+            else "disabled_surrogate_failure"
+        )
+        diagnostics["surrogate_error"] = status.error
 
     surrogate_used = population is not None
     if surrogate_used:
@@ -158,23 +163,33 @@ def start_explicit_surrogate_training(
     run_status = run_training_status(context)
     if not enabled or run_status.error:
         return {"surrogate_training_start": "disabled"}
-    if not isinstance(surrogate, DeterministicSurrogateComponent):
-        raise TypeError("training requires a DeterministicSurrogateComponent")
-    if not isinstance(training_data, SurrogateTrainingData):
-        raise TypeError("training requires explicit SurrogateTrainingData")
-    run_status.finish_required = True
     try:
+        if not isinstance(surrogate, DeterministicSurrogateComponent):
+            raise TypeError("training requires a DeterministicSurrogateComponent")
+        if not isinstance(training_data, SurrogateTrainingData):
+            raise TypeError("training requires explicit SurrogateTrainingData")
+        run_status.finish_required = True
         status = surrogate.start_training(context, training_data)
-    except Exception as exc:  # noqa: BLE001 - real evaluation remains authoritative.
+        action, error = _training_outcome(context, run_status, "training_start", status)
+        pending = status.pending_generation_index
+        return {
+            "surrogate_training_start": action,
+            "surrogate_training_pending_generation": None if pending is None else int(pending),
+            "surrogate_training_start_error": error,
+        }
+    except Exception as exc:
+        run_status.disable(context.generation_index, "training_start", exc)
         return {
             "surrogate_training_start": "failed",
-            "surrogate_training_start_error": f"{exc.__class__.__name__}: {exc}",
+            "surrogate_training_start_error": run_status.error,
         }
-    return {
-        "surrogate_training_start": str(status.action),
-        "surrogate_training_pending_generation": status.pending_generation_index,
-        "surrogate_training_start_error": str(status.error),
-    }
+
+
+def _training_outcome(context, run_status, stage, status):
+    action, error = str(status.action), str(status.error or "")[:512]
+    if error or action in {"failed", "error", "cancelled", "canceled"}:
+        run_status.disable(context.generation_index, stage, error or action)
+    return action, error
 
 
 def finish_explicit_surrogate_training(
@@ -188,21 +203,18 @@ def finish_explicit_surrogate_training(
     run_status = run_training_status(context)
     if not enabled or (run_status.error and not run_status.finish_required):
         return {"surrogate_training_finish": "disabled"}
-    if not isinstance(surrogate, DeterministicSurrogateComponent):
-        raise TypeError("training requires a DeterministicSurrogateComponent")
     try:
         status = surrogate.finish_training(context)
-    except Exception as exc:  # noqa: BLE001 - typed fallback remains generation-local.
+        action, error = _training_outcome(context, run_status, "training_finish", status)
+        return {"surrogate_training_finish": action, "surrogate_training_finish_error": error}
+    except Exception as exc:
+        run_status.disable(context.generation_index, "training_finish", exc)
         return {
             "surrogate_training_finish": "failed",
-            "surrogate_training_finish_error": f"{exc.__class__.__name__}: {exc}",
+            "surrogate_training_finish_error": run_status.error,
         }
     finally:
         run_status.finish_required = False
-    return {
-        "surrogate_training_finish": str(status.action),
-        "surrogate_training_finish_error": str(status.error),
-    }
 
 
 __all__ = [

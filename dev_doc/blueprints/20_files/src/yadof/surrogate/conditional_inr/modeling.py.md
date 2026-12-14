@@ -6,7 +6,11 @@
 
 ## Functionalities
 - Build the configured conditional-INR ensemble.
-- Train members from normalized variables and rawData query tables.
+- Train members from normalized variables and rawData query tables. With
+  per-design query rows, bootstrap complete designs, sample each row by field,
+  gather latent vectors by owner, chunk the decoder and average Smooth L1
+  first within each field, then across fields and designs. Retain each row's
+  cursor across minibatches and record the observed query count.
 - Save and load member weights.
 - Predict scaled modeled-slot values with configured batching and device handling.
 

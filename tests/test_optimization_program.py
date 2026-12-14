@@ -432,7 +432,7 @@ def test_sequential_validation_after_evaluation_keeps_current_commit(tmp_path: P
     assert read_program_completion_state(root).generation_index == 1
 
 
-def test_explicit_missing_row_is_still_a_program_error(tmp_path: Path) -> None:
+def test_explicit_missing_training_row_disables_only_the_model(tmp_path: Path) -> None:
     root = _workspace(tmp_path / "missing-row")
     program = root / "submit/optimization.py"
     program.write_text(
@@ -441,9 +441,66 @@ def test_explicit_missing_row_is_still_a_program_error(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    with pytest.raises(KeyError, match="missing"):
-        run_generations(root, 1)
-    assert read_program_completion_state(root) is None
+    results = run_generations(root, 2)
+    assert all("missing" in r.diagnostics["surrogate_disabled_reason"] for r in results)
+    assert all(not r.surrogate_used for r in results)
+    assert read_program_completion_state(root).generation_index == 1
+
+
+def test_failed_training_lease_does_not_abort_generation_commit(tmp_path):
+    program = _real_program().replace(
+        "                diagnostics = dict(selected.state.diagnostics)",
+        """                from yadof.surrogate.training import TrainingHandle
+                def fail(cancel):
+                    raise RuntimeError("async model failure")
+                if not step.context.training_status.error:
+                    TrainingHandle(fail, session=step.context.session,
+                                   snapshot=step.context.snapshot).start()
+                diagnostics = dict(selected.state.diagnostics)""",
+    )
+    root = _workspace(tmp_path / "async-fit", program=program)
+    results = run_generations(root, 2)
+    for result in results:
+        assert result.diagnostics["surrogate_disabled_generation"] == 0
+        assert result.diagnostics["surrogate_failure_stage"] == "training_finish"
+        assert "async model failure" in result.diagnostics["surrogate_disabled_reason"]
+    assert read_program_completion_state(root).generation_index == 1
+
+
+@pytest.mark.parametrize("stage", ["factory", "materialize", "background", "prediction"])
+def test_only_surrogate_fails_and_real_commits_continue(tmp_path, monkeypatch, stage):
+    import yadof.surrogate as api
+    from yadof.surrogate.conditional_inr import runtime
+
+    root = _workspace(tmp_path / stage)
+    observed = []
+
+    def fail(*args, **kwargs):
+        observed.append(stage)
+        raise RuntimeError("simulated failure in " + stage)
+
+    if stage == "factory":
+        monkeypatch.setattr(api, "conditional_inr", fail)
+    elif stage == "materialize":
+        monkeypatch.setattr(api.ConditionalINRComponent, "training_data", fail)
+    elif stage == "background":
+        monkeypatch.setattr(runtime, "train_with_config", fail)
+    else:
+        component = api.ConditionalINRComponent
+        monkeypatch.setattr(component, "latest_trained_generation", lambda *_: 0)
+        monkeypatch.setattr(component, "has_trained_state", lambda *_: True)
+        monkeypatch.setattr(component, "predict_for_selection", fail)
+    results = run_generations(root, 3, start_generation=0)
+    assert observed == [stage]
+    assert all(not r.surrogate_used for r in results)
+    assert [r.history_count for r in results] == [0, 2, 4]
+    assert len(recorded_api.get_evidence_dataset(root)) == 6
+    assert read_program_completion_state(root).generation_index == 2
+    disabled = 1 if stage == "prediction" else 0
+    for result in results[disabled:]:
+        assert result.diagnostics["surrogate_disabled_generation"] == disabled
+        assert "simulated failure" in result.diagnostics["surrogate_disabled_reason"]
+    assert results[-1].diagnostics["surrogate_training_start"] == "disabled"
 
 
 def test_cli_freezes_explicit_program_before_optional_smoke(

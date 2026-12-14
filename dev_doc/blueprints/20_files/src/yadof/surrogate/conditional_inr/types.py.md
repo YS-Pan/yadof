@@ -6,6 +6,8 @@
 ## Functionalities
 - Define population/rawData aliases.
 - Define `TrainingData`, `RawArraySlot`, `RawDataSchema`, `TargetScaler`, and `SurrogateState`.
+  `NativeTargets` pairs per-design rows with the reference scaler. Slots
+  optionally store coordinate bounds and the schema binds the ordered grids.
 
 ## I/O Format
 - Dataclasses are in-memory structures. They are not persisted directly; checkpoint and metadata helpers serialize selected fields.

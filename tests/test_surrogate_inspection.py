@@ -186,7 +186,7 @@ def _viewer(
         rawdata_names=(rawdata_name,),
         parameters=(ParameterSpec("length", "mm", ((0.0, 20.0),)),),
         objective_names=("loss",),
-        dimensions_for_rawdata=lambda _index: dimensions,
+        dimensions_for_rawdata=lambda _index, *, job_name=None: dimensions,
         predict_one=predict_one,
     )
 

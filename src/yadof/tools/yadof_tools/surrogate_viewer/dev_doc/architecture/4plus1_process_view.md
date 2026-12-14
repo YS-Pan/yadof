@@ -55,7 +55,9 @@ use the unchanged full-grid reconstruction.
 
 1. Sample each optimization generation independently without replacement; retain
    at least one result per generation.
-2. Load sampled real rawData and calculate current true costs once.
+2. Load sampled real rawData and calculate current true costs once. If sampling
+   differs, keep observations per design and decode rawData at each measured
+   coordinate. Compare costs using the checkpoint's normal prediction grid.
 3. For each checkpoint:
    - validate/load schema and model;
    - flatten the same real samples against that schema;

@@ -12,6 +12,8 @@ format a bounded schema-versioned payload.
 
 - `latest` resolves to the highest compatible generation; every other selector is
   exact and missing/ambiguous/incomplete selection raises a typed viewer error.
+- Resolve fixed coordinates on the selected real job's own axes. Derive plot
+  coordinate counts and ranges from the actual output arrays.
 - Omitted plot axes use GUI defaults (`Freq`, then first); omitted fixed axes use
   the stored coordinate nearest zero. The payload records request, resolved value,
   source, and stored/off-grid state.

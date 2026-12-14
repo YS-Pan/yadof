@@ -51,7 +51,9 @@ snapshot. Each registration declares a normal-boundary policy: explicit surrogat
 training waits/closes, while evaluation uses cancellation-close after its owning
 composition has already waited. A new generation is rejected until the registry is
 empty. `finish_generation()` resolves those policies without holding the state
-lock. Shutdown first cancels/closes a copied handle set, then shuts down
+lock. A program can supply an error callback for training waits only. Preserve
+standalone wait errors, interrupts, evaluation-close failures and publication
+failures. Shutdown first cancels/closes a copied handle set, then shuts down
 the writer, releases the workspace lock, and removes snapshots; standalone handles
 own and close their private session instead of self-registering recursively.
 

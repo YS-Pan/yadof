@@ -34,18 +34,25 @@ YADOF_OPTIMIZATION_PROGRAM = {
 
 def optimization_program(context):
     search = by_objective_count(single=pymoo_ga(), multi=pymoo_nsga3())
-    surrogate = conditional_inr()
+    surrogate = None
     settings = gpsaf_settings(infill_selection="hypervolume")
     training_enabled = settings.alpha > 1 or settings.beta > 0
     error_state = GPSAFErrorState()
     with context.run_scope() as run:
         for generation_index in run.generations():
             with run.generation(generation_index) as step:
-                training = surrogate.training_data(
-                    step.evidence_dataset(),
-                    step.cost_table(),
-                )
-                initialize_gpsaf_error(surrogate, step.context, training, error_state)
+                status = step.context.training_status
+                training = None
+                if not status.error:
+                    if surrogate is None:
+                        surrogate = step.try_surrogate(lambda: conditional_inr())
+                    if surrogate is not None:
+                        training = step.try_surrogate(
+                            surrogate.training_data,
+                            step.evidence_dataset(),
+                            step.cost_table(),
+                        )
+                        initialize_gpsaf_error(surrogate, step.context, training, error_state)
                 selected = select_gpsaf_generation(
                     step.context,
                     search=search,

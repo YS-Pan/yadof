@@ -29,3 +29,7 @@
 
 ## Mutability Profile
 - Scheduling policy may change, but the one-at-a-time training and lag-limit behavior are the current public contract.
+
+Reset stale errors on a fresh request. Release an owned snapshot on failed
+submission. On completion publish the failure to schedule state before optional
+failure metadata. The program observes both returned failures and exceptions.

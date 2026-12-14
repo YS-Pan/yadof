@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, replace
 import threading
 import time
 from types import MappingProxyType
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 import uuid
 
 from ..config import LoadedConfig
@@ -624,7 +624,9 @@ class CampaignSession:
                 counts[policy] = counts.get(policy, 0) + 1
         return MappingProxyType(counts)
 
-    def finish_generation(self) -> None:
+    def finish_generation(
+        self, *, on_training_error: Callable[[Exception], None] | None = None
+    ) -> None:
         """Resolve and close every exact-current-snapshot handle normally."""
 
         with self._state_lock:
@@ -645,7 +647,10 @@ class CampaignSession:
                 else:
                     getattr(handle, "close")()
             except BaseException as exc:
-                errors.append(exc)
+                if policy == "wait" and on_training_error is not None and isinstance(exc, Exception):
+                    on_training_error(exc)
+                else:
+                    errors.append(exc)
         if errors:
             raise errors[-1]
 

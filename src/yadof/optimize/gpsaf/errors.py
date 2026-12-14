@@ -23,6 +23,8 @@ class GPSAFErrorState:
     """
 
     def __init__(self, initial_error=None):
+        self._status = None
+        self._generation = None
         self._initial = None if initial_error is None else self._validate(initial_error)
         self._batches = deque(() if self._initial is None else (self._initial,), maxlen=5)
         self._interpretation = None
@@ -58,9 +60,18 @@ class GPSAFErrorState:
 
     def observe(self, selected, actual_costs):
         """Call after real evaluation, using predictions captured before training."""
-        predicted = selected.predicted_costs
         if len(actual_costs) != len(selected.population):
             raise ValueError("real GPSAF outcomes must align with the selected population")
+        if self._status is not None and self._status.error:
+            return
+        try:
+            self._observe_predictions(selected.predicted_costs, actual_costs)
+        except Exception as exc:
+            if self._status is None:
+                raise
+            self._status.disable(self._generation, "error_observation", exc)
+
+    def _observe_predictions(self, predicted, actual_costs):
         if not predicted:
             return
         if len(predicted) != len(actual_costs):
@@ -77,7 +88,7 @@ class GPSAFErrorState:
             error = tuple(max(row[j] for row in differences) for j in range(len(differences[0])))
             if self.error is not None and len(error) != len(self.error):
                 raise ValueError("GPSAF error objective width changed")
-            self._batches.append(error)
+            self._batches.append(self._validate(error))
             self.observed_rows += len(differences)
 
     def diagnostics(self):
@@ -93,10 +104,16 @@ class GPSAFErrorState:
 def initialize_gpsaf_error(surrogate, context, training_data, error_state):
     """Explicit optional bootstrap, outside the read-only selection operation."""
     error_state.for_interpretation(context.snapshot.interpretation_fingerprint)
-    if run_training_status(context).error:
+    status = run_training_status(context)
+    error_state._status = status
+    error_state._generation = context.generation_index
+    if status.error:
         return error_state.diagnostics()
-    if error_state.error is None and isinstance(surrogate, GPSAFErrorEstimator):
-        initial = surrogate.estimate_initial_error(context, training_data, folds=5)
-        if initial is not None:
-            error_state.initialize(initial)
+    try:
+        if error_state.error is None and isinstance(surrogate, GPSAFErrorEstimator):
+            initial = surrogate.estimate_initial_error(context, training_data, folds=5)
+            if initial is not None:
+                error_state.initialize(initial)
+    except Exception as exc:
+        status.disable(context.generation_index, "error_estimation", exc)
     return error_state.diagnostics()

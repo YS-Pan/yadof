@@ -61,3 +61,8 @@
   close deadlock.
 - Normal generation completion waits for training publication; abnormal session
   close requests cooperative cancellation before recorder/snapshot teardown.
+
+During normal generation completion route ordinary wait-policy failures to the
+optional program training callback. Always process the remaining handles. Without
+a callback the caller receives the error. Leave cancel-policy handles, interrupts
+and writer operations outside this callback.

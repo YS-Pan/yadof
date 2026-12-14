@@ -25,9 +25,11 @@
   evaluation handle and independently starts any training against its already
   materialized evidence.
 - Give each run a fresh training status. Share it with generation contexts
-  and program evidence views. Include the first validation failure generation
+  and program evidence views. Include the first model failure stage, generation
   and bounded reason in affected result diagnostics, even when training data
   was requested after evaluation. Keep it out of the completion pointer.
+  Expose `step.try_surrogate` for custom model-only operations and handle
+  registered fit failures before diagnostics. Real work stays outside the guard.
 - Enforce ordered bounded generation entry, normal completion of registered
   training handles, closure of cancel-policy evaluation handles, durable recording,
   metadata publication, result collection, and atomic completion-pointer advance.
