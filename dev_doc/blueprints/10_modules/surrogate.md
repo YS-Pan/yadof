@@ -202,6 +202,11 @@ digest, while dtype, shape, row order, duplicates, status, mask, or numeric cont
 changes it. Source identity, lineage, and optional transform ID change only the
 provenance digest.
 
+For program evidence, a failed schema or numeric input check marks that run
+unavailable for assistance and returns zero training rows. Further requests
+from the run skip decoding. Standalone calls remain strict. Row identity and
+selection errors stay separate from sample compatibility.
+
 The materializer shares immutable samples across views and generations while
 consumers retain them. Static axes and metadata belong to exact schema templates.
 Mutable algorithm workspaces belong to the fitting backend; amplitude GP consumes

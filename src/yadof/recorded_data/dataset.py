@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
 import json
@@ -336,30 +336,15 @@ class EvidenceDataset:
         missing = tuple(row_id for row_id in selected_ids if row_id not in lookup)
         if missing:
             raise KeyError(", ".join(missing))
-        return EvidenceDataset(
-            self.parameter_names,
-            tuple(lookup[row_id] for row_id in selected_ids),
-            self.diagnostics,
-            self.source,
-        )
+        return replace(self, rows=tuple(lookup[row_id] for row_id in selected_ids))
 
     def where(self, predicate: Callable[[EvidenceRow], bool]) -> EvidenceDataset:
         if not callable(predicate):
             raise TypeError("evidence predicate must be callable")
-        return EvidenceDataset(
-            self.parameter_names,
-            tuple(row for row in self.rows if bool(predicate(row))),
-            self.diagnostics,
-            self.source,
-        )
+        return replace(self, rows=tuple(row for row in self.rows if predicate(row)))
 
     def copy(self) -> EvidenceDataset:
-        return EvidenceDataset(
-            self.parameter_names,
-            tuple(self.rows),
-            tuple(self.diagnostics),
-            self.source,
-        )
+        return replace(self)
 
     def join_costs(self, table: CostTable) -> tuple[EvidenceCostRow, ...]:
         lookup = {row.row_id: row for row in table.rows}

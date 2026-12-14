@@ -7,6 +7,7 @@ from enum import StrEnum
 import hashlib
 import json
 import math
+import os
 from collections.abc import Iterator, Sequence as MaterializedSequence
 from types import MappingProxyType
 import threading
@@ -15,15 +16,37 @@ from typing import Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 import numpy as np
 
-from ..job_template.rawdata_contract import resolve_main_array_key
+from ..job_template.rawdata_contract import RawDataContractError, resolve_main_array_key
 from ..job_template.rawdata_template import (
     RawDataSchemaTemplate,
     StructuredRawDataSample,
 )
+from ..recorded_data.dataset import EvidenceDataset, EvidenceState, InterpretationStatus
 
 
 _CONTENT_DOMAIN = b"yadof.surrogate-training-content:v1\0"
 _PROVENANCE_DOMAIN = b"yadof.surrogate-training-provenance:v1\0"
+
+
+class TrainingDataValidationError(ValueError):
+    """A materialized parameter or target is unsuitable for surrogate training."""
+
+
+@dataclass(slots=True)
+class RunTrainingStatus:
+    """Run-local data rejection and ownership of an outstanding training request."""
+
+    error: str = ""
+    disabled_generation: int | None = None
+    finish_required: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProgramEvidenceDataset(EvidenceDataset):
+    """Carry the run's training policy through evidence selections and copies."""
+
+    training_status: RunTrainingStatus = field(repr=False, compare=False)
+    generation_index: int = field(compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,14 +87,18 @@ class SurrogateTrainingData:
         width = len(names)
         for row in variables:
             if len(row) != width:
-                raise ValueError(
+                raise TrainingDataValidationError(
                     f"surrogate training expected {width} normalized parameters, "
                     f"got {len(row)}"
                 )
             if any(not math.isfinite(value) for value in row):
-                raise ValueError("surrogate training parameters must be finite")
+                raise TrainingDataValidationError(
+                    "surrogate training parameters must be finite"
+                )
             if any(value < -1e-9 or value > 1.0 + 1e-9 for value in row):
-                raise ValueError("surrogate training parameters must stay in [0, 1]")
+                raise TrainingDataValidationError(
+                    "surrogate training parameters must stay in [0, 1]"
+                )
         variables = tuple(
             tuple(max(0.0, min(1.0, value)) for value in row)
             for row in variables
@@ -177,10 +204,35 @@ def materialize_training_data(
     row_ids: Sequence[str] | None = None,
     transform_id: str | None = None,
 ) -> SurrogateTrainingData:
-    """Materialize identity-joined successful evidence into one training value."""
+    """Materialize successful rows, disabling assistance on invalid program data."""
 
-    from ..recorded_data.dataset import EvidenceState, InterpretationStatus
+    if not isinstance(dataset, ProgramEvidenceDataset):
+        return _materialize_training_data(dataset, cost_table, row_ids, transform_id)
 
+    status = dataset.training_status
+    if not status.error:
+        try:
+            return _materialize_training_data(dataset, cost_table, row_ids, transform_id)
+        except (RawDataContractError, TrainingDataValidationError) as exc:
+            status.error = f"{type(exc).__name__}: {' '.join(str(exc).split())}"[:512]
+            status.disabled_generation = dataset.generation_index
+            if os.environ.get("YADOF_PROGRESS", "").strip().lower() in {"1", "true", "yes", "on"}:
+                print(
+                    f"[yadof] Generation {dataset.generation_index} training data failed "
+                    f"validation. Continuing without a surrogate for this run. {status.error}",
+                    flush=True,
+                )
+
+    # No partial training set. The run status also bars reuse of a previous fit.
+    return SurrogateTrainingData(dataset.parameter_names, (), (), transform_id=transform_id)
+
+
+def _materialize_training_data(
+    dataset: EvidenceDataset,
+    cost_table,
+    row_ids: Sequence[str] | None,
+    transform_id: str | None,
+) -> SurrogateTrainingData:
     evidence_lookup = {row.row_id: row for row in dataset.rows}
     cost_lookup = {row.row_id: row for row in cost_table.rows}
     if row_ids is None:
@@ -678,7 +730,9 @@ def _validate_numeric_targets(samples: Sequence[StructuredRawDataSample]) -> Non
             key = resolve_main_array_key(item.payload)
             value = item.payload[key]
             if np.ma.isMaskedArray(value):
-                raise ValueError(f"surrogate target {(item.filename, key)!r} cannot be masked")
+                raise TrainingDataValidationError(
+                    f"surrogate target {(item.filename, key)!r} cannot be masked"
+                )
             array = np.asarray(value)
             if (
                 array.dtype.hasobject
@@ -686,9 +740,11 @@ def _validate_numeric_targets(samples: Sequence[StructuredRawDataSample]) -> Non
                 or np.issubdtype(array.dtype, np.complexfloating)
                 or not np.issubdtype(array.dtype, np.number)
             ):
-                raise ValueError(f"surrogate target {(item.filename, key)!r} must be real numeric")
+                raise TrainingDataValidationError(
+                    f"surrogate target {(item.filename, key)!r} must be real numeric"
+                )
             if not np.all(np.isfinite(array)):
-                raise ValueError(
+                raise TrainingDataValidationError(
                     f"surrogate target {(item.filename, key)!r} contains non-finite values"
                 )
 

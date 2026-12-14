@@ -30,7 +30,6 @@ import json
 import numpy as np
 
 def _kernel(parameters, context):
-    del context
     value = float(parameters["input_value"])
     response = np.asarray(value * value, dtype=float)
     return {
@@ -344,6 +343,107 @@ def test_real_program_runs_commits_metadata_and_resumes_strictly(
     )
     with pytest.raises(RuntimeError, match="invalid explicit program completion pointer"):
         run_generations(root, 1, start_generation=2)
+
+
+def test_starter_disables_surrogate_for_remaining_run_on_mixed_rawdata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from yadof.job_template.rawdata_template import RawDataTemplateError
+    from yadof.surrogate import ConditionalINRComponent, materialize_training_data
+
+    root = _workspace(tmp_path / "mixed")
+    (root / "job_template/evaluation.py").write_text(
+        FAST_EVALUATION.replace(
+            "dtype=float", 'dtype=np.float32 if context["generation_index"] == 1 else float'
+        ),
+        encoding="utf-8",
+    )
+    events = []
+
+    def start(self, context, data):
+        events.append(("start", context.generation_index, data.sample_count))
+        return SimpleNamespace(action="started", pending_generation_index=None, error="")
+
+    def finish(self, context):
+        events.append(("finish", context.generation_index))
+        return SimpleNamespace(action="completed", error="")
+
+    def latest(self, context, data):
+        events.append(("latest", context.generation_index))
+        return None if context.generation_index == 1 else context.generation_index - 1
+
+    monkeypatch.setattr(ConditionalINRComponent, "start_training", start)
+    monkeypatch.setattr(ConditionalINRComponent, "finish_training", finish)
+    monkeypatch.setattr(ConditionalINRComponent, "latest_trained_generation", latest)
+    monkeypatch.setenv("YADOF_PROGRESS", "1")
+    results = run_generations(
+        root, 4, population_size=4, initial_population_size=5, batch_size=3
+    )
+
+    assert capsys.readouterr().out.count("Continuing without a surrogate") == 1
+    assert events == [
+        ("start", 0, 0), ("finish", 0),
+        ("latest", 1), ("start", 1, 5), ("finish", 1),
+    ]
+    assert [result.history_count for result in results] == [0, 5, 8, 11]
+    for result in results[2:]:
+        assert result.source == "gpsaf_offspring"
+        assert not result.surrogate_used
+        assert len(result.costs) == 3
+        assert result.diagnostics["surrogate_disabled_generation"] == 2
+        assert "shape/dtype" in result.diagnostics["surrogate_training_data_error"]
+        assert result.diagnostics["surrogate_training_start"] == "disabled"
+        assert result.diagnostics["surrogate_training_finish"] == "disabled"
+    assert read_program_completion_state(root).generation_index == 3
+    metadata = recorded_api.list_optimization_metadata(root)
+    assert metadata[-1]["diagnostics"]["surrogate_disabled_generation"] == 2
+    dataset = recorded_api.get_evidence_dataset(root)
+    assert len(dataset) == 14
+    table = recorded_api.get_cost_table(root, dataset=dataset)
+    assert all(table.valid_mask)
+    with pytest.raises(RawDataTemplateError, match="shape/dtype"):
+        materialize_training_data(dataset, table)
+
+    # A new command checks the still-incompatible history again.
+    (resumed,) = run_generations(root, 1, start_generation=4, population_size=4, batch_size=3)
+    assert resumed.diagnostics["surrogate_disabled_generation"] == 4
+    assert not resumed.surrogate_used
+
+
+def test_sequential_validation_after_evaluation_keeps_current_commit(tmp_path: Path) -> None:
+    examples = Path(__file__).resolve().parents[1] / "examples/optimization-programs"
+    program = (examples / "sequential_surrogate.py").read_text(encoding="utf-8")
+    root = _workspace(
+        tmp_path / "sequential",
+        program=program.replace("step.evidence_dataset()", "step.evidence_dataset().copy()"),
+    )
+    (root / "job_template/evaluation.py").write_text(
+        FAST_EVALUATION.replace("value * value", "np.nan"),
+        encoding="utf-8",
+    )
+    first, second = run_generations(root, 2)
+    assert first.costs == ((1.0,), (1.0,))
+    assert second.history_count == 2
+    for result in (first, second):
+        assert not result.surrogate_used
+        assert result.diagnostics["surrogate_disabled_generation"] == 0
+        assert "non-finite" in result.diagnostics["surrogate_training_data_error"]
+        assert result.diagnostics["surrogate_training_start"] == "disabled"
+    assert read_program_completion_state(root).generation_index == 1
+
+
+def test_explicit_missing_row_is_still_a_program_error(tmp_path: Path) -> None:
+    root = _workspace(tmp_path / "missing-row")
+    program = root / "submit/optimization.py"
+    program.write_text(
+        program.read_text(encoding="utf-8").replace(
+            "step.cost_table(),", 'step.cost_table(), row_ids=("missing",),'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(KeyError, match="missing"):
+        run_generations(root, 1)
+    assert read_program_completion_state(root) is None
 
 
 def test_cli_freezes_explicit_program_before_optional_smoke(

@@ -11,6 +11,7 @@ from ..config import LoadedConfig
 from ..job_template import api as job_template_api
 from ..recorded_data import api as recorded_api
 from ..recorded_data.session import CampaignSession
+from ..surrogate.training import RunTrainingStatus
 from ..task_snapshot import GenerationTaskSnapshot
 from ..workspace import WorkspaceContext
 from .problem_info import ProblemInfo, from_job_template
@@ -59,6 +60,9 @@ class GenerationContext:
     problem: ProblemInfo
     strategy_signature: str
     strategy_identity: Mapping[str, object]
+    training_status: RunTrainingStatus = field(
+        default_factory=RunTrainingStatus, repr=False, compare=False
+    )
 
     @property
     def batch_size(self) -> int:
@@ -75,6 +79,11 @@ class GenerationContext:
     def evaluation_size(self) -> int:
         """This generation's budget, distinct from retained survivor capacity."""
         return self.initial_population_size if self.generation_index <= 0 else self.batch_size
+
+
+def run_training_status(context: GenerationContext) -> RunTrainingStatus:
+    """Standalone selection callers can supply a context without a run scope."""
+    return getattr(context, "training_status", None) or RunTrainingStatus()
 
 
 def semantic_strategy_signature(

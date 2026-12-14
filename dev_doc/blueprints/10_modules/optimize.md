@@ -221,6 +221,13 @@ identity-joined committed history and current seeds.
 
 ## Failure behavior
 
+Each run shares one training status across generation contexts and program
+evidence views. On the first training schema or numeric rejection, bypass GPSAF
+error bootstrap, model freshness, prediction, posterior exploitation and further
+fits for the rest of that command. Reuse the normal full-real search with the
+same seeds and budget. Persist the first reason and generation in diagnostics.
+Warmup and ordinary transient model unavailability remain generation-local.
+
 Individual infinite rows remain in shape and may be handled by optimizer mechanics.
 Optional strict mode stops immediately after an all-infinite generation and reports
 recent per-job diagnostics. A smoke failure prevents generation submission.

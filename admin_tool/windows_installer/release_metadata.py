@@ -52,19 +52,13 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''## 配置 HTCondor 作业回传文件
+    notes = f'''## 代理模型训练数据检查失败时继续优化
 
-在工作区 `config.py` 中用 `HTCONDOR_RETURN_FILES` 指定额外回传的文件。新建工作区默认写入 `HTCONDOR_RETURN_FILES = ("*.py",)`，已有工作区未设置时也采用此默认值。
+训练前仍会检查样本的字段、形状、数据类型、坐标轴、元数据和数值。检查失败时，标准优化流程会在本次运行中停用代理模型，后续选点使用常规搜索，不再训练或使用旧模型。真实评估预算不变，已完成的评估和历史数据都会保留。
 
-要同时取回每个个体仿真后保存的 AEDT 工程，可这样设置
+开启进度显示时会提示一次停用原因。各代诊断中的 `surrogate_disabled_generation` 和 `surrogate_training_data_error` 分别记录首次停用的代数和原因。重新运行或续跑时会重新检查所选数据。
 
-```python
-HTCONDOR_RETURN_FILES = ("*.py", "*.aedt")
-```
-
-worker 在清理回调结束后按 Windows 风格的 `*` 和 `?` 匹配文件，忽略大小写。也可以指定子目录或整个文件夹。匹配的文件按相对路径写回对应的 `jobs/<job>/`，源模板保持不变。请确保仿真脚本在清理结束前保存工程。
-
-设为 `()` 可关闭额外回传。`rawData.zip`、`individual_metadata.json` 和 `batch.log` 始终按原流程回传。
+使用标准选点和训练接口的已有工作区无需修改。自行调用模型的程序可通过 `step.context.training_status.error` 判断是否需要跳过模型。独立训练的数据检查和真实评估结果写入失败时的处理保持不变。
 
 ## Windows 安装
 

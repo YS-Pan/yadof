@@ -43,6 +43,7 @@ from .strategy import (
     GenerationContext,
     HistoryRecord,
     Population,
+    run_training_status,
 )
 
 
@@ -254,6 +255,13 @@ class PosteriorAssistedSelector:
             )
         self.validate(context.config, context.problem)
         diagnostics = _search_diagnostics(self, context)
+        if error := run_training_status(context).error:
+            return self._real_fallback_selection(
+                context,
+                diagnostics,
+                reason="invalid-surrogate-training-data",
+                detail=error,
+            )
         static_identity = dict(
             require_posterior_exploitation_surrogate(
                 self.surrogate

@@ -4,6 +4,7 @@
 absolute error vectors, including an optional initial estimate; expose their
 arithmetic mean. Observe only finite true outcomes paired with immutable prior
 predictions. Reset on interpretation change. No recording or hidden history scan.
-`initialize_gpsaf_error()` uses a runtime-checkable `GPSAFErrorEstimator` outside
-selection. Neural components without an estimator use one prequential warmup;
+`initialize_gpsaf_error()` skips estimation after a training-data rejection.
+Otherwise it uses a runtime-checkable `GPSAFErrorEstimator` outside selection.
+Neural components without an estimator use one prequential warmup;
 beta waits while alpha can collect its first error batch.

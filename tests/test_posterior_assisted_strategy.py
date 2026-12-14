@@ -41,7 +41,7 @@ from yadof.surrogate.exploitation import (
     require_posterior_exploitation_surrogate,
 )
 from yadof.surrogate.posterior import RawDataPosteriorDiagnostics, SUPPORT_FINITE
-from yadof.surrogate.training import SurrogateTrainingData
+from yadof.surrogate.training import RunTrainingStatus, SurrogateTrainingData
 
 
 STATE_SHA = "1" * 64
@@ -582,6 +582,18 @@ def test_static_scientific_gate_returns_typed_full_real_selection() -> None:
     )
     assert result.diagnostics["evaluation_handoff"] == "workspace-program-real-evaluation"
     assert surrogate.training_requests == 0
+
+
+def test_invalid_training_data_blocks_even_eligible_posterior_selection() -> None:
+    context = _context(history=(HistoryRecord("left", (0.1, 0.2), (0.2, 0.8)),))
+    context.training_status = RunTrainingStatus("incompatible rawData", 1)
+    selected = _strategy(_AcceptedSurrogate()).select_generation(
+        context, training_data=_training_data()
+    )
+    assert len(selected.population) == context.evaluation_size
+    assert not selected.surrogate_used
+    assert selected.diagnostics["fallback_reason"] == "invalid-surrogate-training-data"
+    assert selected.diagnostics["fallback_detail"] == "incompatible rawData"
 
 
 def test_posterior_selector_exposes_no_generation_runner() -> None:

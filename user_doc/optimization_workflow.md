@@ -741,6 +741,21 @@ before commit. This normally gives one-generation-lag selection after warmup. Th
 is no program-level `after_jobs_submitted` callback, so fast, local, and distributed
 modes share this same truthful ordering.
 
+When using `step.evidence_dataset()`, the training materializer checks exact field
+names and keys, shapes, dtypes, axes and metadata across samples. Incompatible
+samples, invalid normalized inputs or non-finite or non-real targets disable
+surrogate assistance for the rest of this run. The materializer returns an empty
+training value and records the reason in `step.context.training_status.error`.
+GPSAF and posterior selection use the full real search, and the explicit training
+helpers skip new fits. If the check first fails after real evaluation, commit
+those results as usual. The next selection uses real search.
+
+Custom programs that call a model directly should check
+`step.context.training_status.error` before fitting or using a cached model.
+Standalone materialization and direct `SurrogateTrainingData` construction still
+raise validation errors. An invalid explicit row selection, a programming error
+or failure to publish evidence still propagates.
+
 Workspace calls are the only entry for component settings. For example, a tuned
 source may use
 `pymoo_ga(crossover_probability=0.9, mutation_eta=15.0)`,

@@ -99,6 +99,9 @@ for separately authorized real adapter smoke or performance work.
   from optimizer warm start, generation-zero global random initialization,
   surrogate rawData-first training, checkpoint compatibility, intervals, and
   workspace-keyed scheduling;
+- mixed-schema and non-finite training rejection before selection and after
+  evaluation, real-only continuation with preserved budgets, pending training
+  cleanup, posterior fallback, fresh resume checks and strict standalone errors;
 - PCA/SVD centered-versus-uncentered per-field mathematics, rank clamp and
   mean-only cases, schema/dtype round trips, validation-oracle labeling,
   parameter-only ridge prediction, zero-width cost intervals, no posterior,

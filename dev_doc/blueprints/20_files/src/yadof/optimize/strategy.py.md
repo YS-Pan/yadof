@@ -19,6 +19,8 @@
 ## Invariants
 
 - No concrete pymoo or Torch type crosses this boundary.
+- Generation contexts share the run's training status. It governs assistance
+  and cleanup independently of real history and semantic strategy identity.
 - `population_size` is retained P. `batch_size` and `initial_population_size`
   resolve optional config B/I against P; `evaluation_size` selects I at generation
   zero and B thereafter. No caller needs to infer evaluation count from P.

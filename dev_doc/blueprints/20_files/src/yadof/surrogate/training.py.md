@@ -8,6 +8,12 @@ structured rawData, shares owned immutable samples, validates finite real main t
 separates a domain-versioned semantic content digest from JSON-safe provenance.
 `materialize_training_data()` strictly joins Stage 2 evidence and cost rows by
 identity; it never records or silently substitutes a failed row.
+For a `ProgramEvidenceDataset`, catch only rawData contract and numeric
+training validation errors. Store the first bounded reason and generation in
+the run's `RunTrainingStatus`, report it once when progress is enabled and
+return an empty training value. Skip further sample loading on this run.
+Standalone evidence and direct constructors retain strict validation.
+Identity joins, explicit row selection mistakes and storage errors propagate.
 It reads through the evidence handle's private shared-sample path, uses a retained
 schema template when available, and hashes contiguous arrays without allocating
 full byte copies. Mutable caller inputs are isolated on first construction;

@@ -215,7 +215,10 @@ Submit-side code restores and validates rawData independently before persistence
 ## Failure, concurrency, and recovery
 
 Parameter assignment, fast worker/task, preparation, workflow, timeout, submit,
-hold, archive, validation, recording, and cost failures remain per individual. A
+hold, archive, rawData validation and cost failures remain per individual.
+Failure to publish accepted evidence stops the campaign. A training-data
+validation failure in a program view disables model assistance for the rest of
+that run while real search, evaluation and recording continue. A
 crashed, timed-out or cancelled fast worker tree is killed and replaced. Declared
 physical failures retain a usable resident session; other task errors replace it.
 Compatible campaign-owned sessions survive generations and close before snapshot

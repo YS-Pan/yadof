@@ -38,7 +38,7 @@ from yadof.optimize.problem_info import ProblemInfo
 from yadof.optimize.strategy import HistoryRecord
 from yadof.recorded_data.dataset import CostTable
 from yadof.job_template.rawdata_template import StructuredRawDataSample
-from yadof.surrogate.training import SurrogatePrediction, SurrogateTrainingData
+from yadof.surrogate.training import RunTrainingStatus, SurrogatePrediction, SurrogateTrainingData
 
 
 HISTORY_SINGLE = (
@@ -639,6 +639,28 @@ def test_explicit_gpsaf_selection_and_training_use_only_materialized_data() -> N
     assert started["surrogate_training_start"] == "started"
     assert finished["surrogate_training_finish"] == "completed"
     assert surrogate.events[-2:] == ["start-training", "finish-training"]
+
+
+def test_training_rejection_drains_started_request_and_blocks_model_reuse() -> None:
+    context = _context(
+        ProblemInfo(2, 2, ("first", "second")), history=HISTORY_MULTI, generation=3
+    )
+    context.training_status = RunTrainingStatus()
+    surrogate = _ExplicitDeterministicSurrogate()
+    training = SurrogateTrainingData(("left", "right"), (), ())
+
+    start_explicit_surrogate_training(surrogate, context, training)
+    context.training_status.error = "incompatible rawData"
+    finish_explicit_surrogate_training(surrogate, context)
+    start_explicit_surrogate_training(surrogate, context, training)
+    finish_explicit_surrogate_training(surrogate, context)
+    selected = select_gpsaf_generation(
+        context, search=pymoo_nsga3(reference_direction_partitions=3),
+        surrogate=surrogate, settings=gpsaf_settings(), training_data=training,
+    )
+    assert not selected.surrogate_used
+    assert selected.predicted_costs == ()
+    assert surrogate.events == ["start-training", "finish-training", "validate"]
 
 
 def test_gpsaf_reproducibility_and_gamma_cluster_probabilities() -> None:

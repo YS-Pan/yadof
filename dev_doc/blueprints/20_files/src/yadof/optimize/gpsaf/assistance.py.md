@@ -12,6 +12,9 @@
   readiness, and typed prediction.
 - Use the latest compatible trained state only within the configured lag. Missing
   or stale state falls back to real selection without starting or waiting for fit.
+- A run with rejected training inputs uses the same full-real selection without
+  checking a checkpoint. Skip new training requests and finish any request
+  already started before the rejection.
 - On any soft derived selection/materialization/prediction failure, discard the
   partial selection and run one fresh complete full-real primitive; failure of that
   real path remains explicit.

@@ -5,6 +5,8 @@ from collections import deque
 import math
 from typing import Protocol, runtime_checkable
 
+from ..strategy import run_training_status
+
 
 @runtime_checkable
 class GPSAFErrorEstimator(Protocol):
@@ -91,6 +93,8 @@ class GPSAFErrorState:
 def initialize_gpsaf_error(surrogate, context, training_data, error_state):
     """Explicit optional bootstrap, outside the read-only selection operation."""
     error_state.for_interpretation(context.snapshot.interpretation_fingerprint)
+    if run_training_status(context).error:
+        return error_state.diagnostics()
     if error_state.error is None and isinstance(surrogate, GPSAFErrorEstimator):
         initial = surrogate.estimate_initial_error(context, training_data, folds=5)
         if initial is not None:

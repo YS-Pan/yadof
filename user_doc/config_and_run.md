@@ -110,6 +110,18 @@ reason. During a legally enabled generation it records only bounded support,
 projection, applicability, acquisition, timing, and selection diagnostics—never
 predicted rawData or predicted costs as durable history.
 
+### Surrogate training data checks
+
+Before training, yadof checks that selected samples share one rawData schema
+and have finite real targets and valid normalized parameters. If this check
+fails, the starter continues the rest of the current run with ordinary GA or
+NSGA-III search. No further models are trained or used for selection, including
+older checkpoints. The real evaluation budget, costs and recorded history stay
+intact. With progress enabled, the run reports the reason once.
+Generation diagnostics include `surrogate_disabled_generation` and
+`surrogate_training_data_error`. A new run or resume checks the selected history
+again. Too few samples during warmup do not disable later training.
+
 Surrogate training uses only recorded real rawData rows. By default every independently
 initialized ensemble member sees every retained real row; this preserves all measured
 design support because ensemble spread is diagnostic and does not steer GPSAF.
@@ -134,6 +146,8 @@ linear in this standard-score space, so it can predict beyond the minimum and ma
 already observed instead of saturating at a historical min/max envelope. Predicted
 standard scores are always inverse-scaled back to rawData before current task cost is
 calculated.
+
+### Recording limits
 
 Advanced history-recorder settings are
 `HISTORY_SEGMENT_MAX_CANDIDATES` (default 16),

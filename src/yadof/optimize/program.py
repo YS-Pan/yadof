@@ -19,6 +19,7 @@ from ..config import LoadedConfig, load_config
 from ..evaluate_manager import api as evaluate_api
 from ..job_template import api as job_template_api
 from ..recorded_data.session import CampaignSession
+from ..surrogate.training import ProgramEvidenceDataset, RunTrainingStatus
 from ..task_loader import load_task_module
 from ..workspace import WorkspaceContext, resolve_workspace
 from .runner import new_run_id, next_optimization_index, now_text, record_generation_metadata
@@ -375,6 +376,7 @@ class OptimizationRunScope:
         self._active: ProgramGenerationScope | None = None
         self._next_generation = context.start_generation
         self._session: CampaignSession | None = None
+        self._training_status = RunTrainingStatus()
 
     def __enter__(self) -> OptimizationRunScope:
         if self._entered or self.closed:
@@ -561,6 +563,7 @@ class ProgramGenerationScope:
                 problem=problem,
                 strategy_signature=self.run.context.program_signature,
                 strategy_identity=self.run.context.program_identity,
+                training_status=self.run._training_status,
             )
             self._started_at = now_text()
             self._jobs_before = _session_job_names(self.run.session)
@@ -578,7 +581,15 @@ class ProgramGenerationScope:
 
     def evidence_dataset(self):
         self._require_entered()
-        return self.run.session.evidence_dataset()
+        dataset = self.run.session.evidence_dataset()
+        return ProgramEvidenceDataset(
+            dataset.parameter_names,
+            dataset.rows,
+            dataset.diagnostics,
+            dataset.source,
+            training_status=self.context.training_status,
+            generation_index=self.generation_index,
+        )
 
     def cost_table(self):
         self._require_entered()
@@ -700,6 +711,11 @@ def _program_diagnostics(
     session: CampaignSession,
 ) -> OptimizationResult:
     diagnostics = dict(result.diagnostics)
+    if generation.training_status.error:
+        diagnostics["surrogate_training_data_error"] = generation.training_status.error
+        diagnostics["surrogate_disabled_generation"] = (
+            generation.training_status.disabled_generation
+        )
     diagnostics.update(
         {
             "strategy_signature": program.program_signature,

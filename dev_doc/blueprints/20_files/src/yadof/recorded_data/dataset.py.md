@@ -15,6 +15,8 @@
   immutable JSON-safe metadata and bounded diagnostics.
 - Keep committed rawData behind lazy `SegmentReference` loaders; selection, copy,
   filtering, and joins perform no decode.
+- Preserve the concrete evidence view type and its additional fields through
+  copy, filtering and row selection so program views retain their run scope.
 - Give training a private immutable sample loader. One weak sample/schema index
   belongs to a standalone dataset or its campaign. Keys include durable candidate
   identity, segment path/member identity and file stat identity/size/timestamps;

@@ -10,7 +10,7 @@ from ...surrogate.training import (
     assess_surrogate_selection_freshness,
 )
 from ..primitives import full_real_search
-from ..strategy import GenerationContext
+from ..strategy import GenerationContext, run_training_status
 from .phases import surrogate_population
 from .settings import GPSAFSettings
 from .errors import GPSAFErrorState
@@ -84,10 +84,15 @@ def select_gpsaf_generation(
         ),
         **errors.diagnostics(),
     }
-    surrogate_used = False
-    source = "gpsaf_random"
-
-    if history and _surrogate_requested(settings):
+    population = None
+    if error := run_training_status(generation).error:
+        diagnostics["surrogate_mode"] = "disabled_invalid_training_data"
+        diagnostics["surrogate_error"] = error
+    elif not _surrogate_requested(settings):
+        diagnostics["surrogate_mode"] = "disabled_by_gpsaf_parameters"
+    elif not history:
+        diagnostics["surrogate_mode"] = "warmup_no_history"
+    else:
         freshness = assess_surrogate_selection_freshness(
             surrogate,
             generation,
@@ -108,33 +113,16 @@ def select_gpsaf_generation(
                 error_scales=error_scales,
             )
         else:
-            population = None
             surrogate_info = {
                 "surrogate_error": "no_fresh_trained_surrogate",
                 "surrogate_mode": "waiting_for_explicit_training",
             }
         diagnostics.update(surrogate_info)
-        if population is None:
-            selected = full_real_search(
-                generation,
-                search,
-                population_size=size,
-                algorithm_seed=seed,
-                random_seed=seed + generation.generation_index * 1009,
-                origin_prefix="gpsaf",
-            )
-            population = selected.population
-            source = selected.source
-            diagnostics.update(dict(selected.state.diagnostics))
-            diagnostics.update(dict(selected.diagnostics))
-        else:
-            surrogate_used = True
-            source = "gpsaf_surrogate"
+
+    surrogate_used = population is not None
+    if surrogate_used:
+        source = "gpsaf_surrogate"
     else:
-        if not _surrogate_requested(settings):
-            diagnostics["surrogate_mode"] = "disabled_by_gpsaf_parameters"
-        elif not history:
-            diagnostics["surrogate_mode"] = "warmup_no_history"
         selected = full_real_search(
             generation,
             search,
@@ -167,12 +155,14 @@ def start_explicit_surrogate_training(
 ) -> dict[str, object]:
     """Launch training after evaluation start from immutable prior evidence."""
 
-    if not enabled:
+    run_status = run_training_status(context)
+    if not enabled or run_status.error:
         return {"surrogate_training_start": "disabled"}
     if not isinstance(surrogate, DeterministicSurrogateComponent):
         raise TypeError("training requires a DeterministicSurrogateComponent")
     if not isinstance(training_data, SurrogateTrainingData):
         raise TypeError("training requires explicit SurrogateTrainingData")
+    run_status.finish_required = True
     try:
         status = surrogate.start_training(context, training_data)
     except Exception as exc:  # noqa: BLE001 - real evaluation remains authoritative.
@@ -195,7 +185,8 @@ def finish_explicit_surrogate_training(
 ) -> dict[str, object]:
     """Join the explicit training request before the generation commits."""
 
-    if not enabled:
+    run_status = run_training_status(context)
+    if not enabled or (run_status.error and not run_status.finish_required):
         return {"surrogate_training_finish": "disabled"}
     if not isinstance(surrogate, DeterministicSurrogateComponent):
         raise TypeError("training requires a DeterministicSurrogateComponent")
@@ -206,6 +197,8 @@ def finish_explicit_surrogate_training(
             "surrogate_training_finish": "failed",
             "surrogate_training_finish_error": f"{exc.__class__.__name__}: {exc}",
         }
+    finally:
+        run_status.finish_required = False
     return {
         "surrogate_training_finish": str(status.action),
         "surrogate_training_finish_error": str(status.error),

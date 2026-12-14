@@ -24,6 +24,8 @@
 
 ## Failure and invariants
 
+- Check the run's training status before testing readiness or creating draws.
+  Rejected training data requires full real search for all remaining selections.
 - Static/runtime scientific blockers, missing baseline/state, projection/backend
   failure, or configured soft support failure use a complete real-search fallback.
 - Configured support rejection propagates. Evaluation/finalization/recording are
