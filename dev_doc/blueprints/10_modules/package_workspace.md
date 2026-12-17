@@ -90,7 +90,13 @@ benchmarks, credentials and concrete tasks. It changes neither worker identity n
 the direct-workflow distributed contract. Build/acceptance procedures and exact
 versions belong in the administrator guide, not in core runtime APIs.
 
-After isolated MSI acceptance, release automation identifies the exact unpublished
+Release automation can publish Python-only artifacts after installing the wheel
+and passing focused configuration/workspace/package tests. The release commit's
+`[skip msi]` marker or manual `build_msi=false` selects this path and skips all MSI
+downloads, builds and installation. Its metadata requires the exact-version
+wheel/sdist and successful JUnit evidence, and explicitly records `msi_built=false`.
+The default MSI path retains its separate isolated acceptance gate.
+After the selected acceptance, release automation identifies the exact unpublished
 tag and commit in the authenticated release list or creates a draft. Upload and
 publish by numeric ID. Verify remote asset digests against local files before
 publishing. A retry can reuse a matching draft with partially uploaded assets.

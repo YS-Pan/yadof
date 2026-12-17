@@ -150,6 +150,14 @@ folder when needed, and the full UI includes standard installer error dialogs.
 `.github/workflows/release.yml` publishes version/release-tooling changes on
 `main` when the commit message starts with `Release yadof `; manual dispatch is
 also supported.
+MSI construction remains the default. To publish only Python distributions, add
+`[skip msi]` to the release commit message, or set `build_msi` to false for a
+manual dispatch. That path installs the wheel and runs the focused configuration,
+workspace and package acceptance tests. It skips runtime/compiler downloads and
+all MSI build/installation steps. `release_metadata.py --python-only` requires
+the successful JUnit report and exact-version wheel/sdist, then records that no
+MSI was built. Such releases contain the wheel, sdist, validation summary and
+checksums; the latest existing MSI remains available in its original release.
 The job uses the repository's short-lived `GITHUB_TOKEN`, builds the wheel and
 sdist, and verifies the pinned v0.8.0 MSI/reference-manifest hashes before reusing
 that private runtime. It regenerates both native launchers for the current

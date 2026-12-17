@@ -187,6 +187,10 @@ changes use the installed-wheel acceptance workflow. Content-only documentation
 changes use proportional encoding, path, link, diff, and discovery checks unless
 they alter packaged documentation behavior.
 
+Release automation supports Python-only publication after installed-wheel checks.
+Including a Windows MSI adds a separate isolated installer acceptance gate; the
+published evidence identifies which checks and artifacts were selected.
+
 ## Change discipline
 
 Current architecture and blueprints are updated in place. Historical change

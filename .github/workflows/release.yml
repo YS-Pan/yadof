@@ -8,6 +8,12 @@ name: Build and publish release
       - .github/workflows/release.yml
       - admin_tool/windows_installer/**
   workflow_dispatch:
+    inputs:
+      build_msi:
+        description: Build and validate the Windows MSI
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -27,6 +33,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       PYTHONIOENCODING: utf-8
+      YADOF_BUILD_MSI: ${{ github.event_name == 'workflow_dispatch' && inputs.build_msi || github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip msi]') }}
     defaults:
       run:
         shell: pwsh
@@ -44,7 +51,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Distribution metadata check failed' }
           $version = python -c "import re,runpy; v=runpy.run_path('src/yadof/_version.py')['__version__']; assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+',v); print(v)"
           "YADOF_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Validate the installed Python distribution
+        if: env.YADOF_BUILD_MSI != 'true'
+        run: |
+          python -m pip install "dist/yadof-${env:YADOF_VERSION}-py3-none-any.whl" pytest rich
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel installation failed' }
+          python -m pytest -q tests/test_workspace_config_task_loaders.py tests/test_workspace_init_check_cli.py tests/test_package_foundation.py --junitxml=temp/q/python-tests.xml
+          if ($LASTEXITCODE -ne 0) { throw 'Installed-wheel acceptance failed' }
       - name: Obtain the hash-verified private runtime reference
+        if: env.YADOF_BUILD_MSI == 'true'
         run: |
           New-Item -ItemType Directory -Path temp/reference-download -Force | Out-Null
           gh release download v0.8.0 --pattern yadof-0.8.0-a2094-win-x64.msi --pattern yadof-0.8.0-a2094-win-x64.manifest.json --dir temp/reference-download
@@ -57,11 +72,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Reference extraction failed' }
           "YADOF_REFERENCE=$([IO.Path]::GetFullPath('temp/reference-image'))" >> $env:GITHUB_ENV
       - name: Obtain the pinned folder-picker compiler
+        if: env.YADOF_BUILD_MSI == 'true'
         run: |
           Invoke-WebRequest https://ziglang.org/download/0.14.1/zig-x86_64-windows-0.14.1.zip -OutFile temp/zig.zip
           if ((Get-FileHash -Algorithm SHA256 temp/zig.zip).Hash.ToLower() -ne '554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c') { throw 'Compiler digest mismatch' }
           Expand-Archive -LiteralPath temp/zig.zip -DestinationPath temp/toolchains
       - name: Obtain the pinned pip wheel
+        if: env.YADOF_BUILD_MSI == 'true'
         run: |
           $lock = Get-Content -Raw admin_tool/windows_installer/pip-wheel.json | ConvertFrom-Json
           $wheel = [IO.Path]::GetFullPath((Join-Path temp $lock.filename))
@@ -69,16 +86,22 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $wheel).Hash.ToLower() -ne $lock.sha256) { throw 'pip wheel digest mismatch' }
           "YADOF_PIP_WHEEL=$wheel" >> $env:GITHUB_ENV
       - name: Build the Windows MSI
+        if: env.YADOF_BUILD_MSI == 'true'
         run: |
           $python = Join-Path $env:YADOF_REFERENCE 'yadof_env/Scripts/python.exe'
           & $python admin_tool/windows_installer/build_msi.py --wheel "dist/yadof-${env:YADOF_VERSION}-py3-none-any.whl" --pip-wheel $env:YADOF_PIP_WHEEL --work temp/b --installed-source $env:YADOF_REFERENCE --source-manifest temp/reference-download/yadof-0.8.0-a2094-win-x64.manifest.json --zig temp/toolchains/zig-x86_64-windows-0.14.1/zig.exe --output "dist/yadof-${env:YADOF_VERSION}-a2094-win-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
       - name: Validate an isolated MSI identity
+        if: env.YADOF_BUILD_MSI == 'true'
         run: |
           $python = Join-Path $env:YADOF_REFERENCE 'yadof_env/Scripts/python.exe'
           & $python admin_tool/windows_installer/validate_msi.py --msi "dist/yadof-${env:YADOF_VERSION}-a2094-win-x64.msi" --work temp/q --isolated-copy
           if ($LASTEXITCODE -ne 0) { throw 'MSI acceptance failed' }
-          python admin_tool/windows_installer/release_metadata.py --acceptance temp/q --dist dist
+      - name: Prepare release evidence
+        run: |
+          $arguments = @('--acceptance', 'temp/q', '--dist', 'dist')
+          if ($env:YADOF_BUILD_MSI -ne 'true') { $arguments += '--python-only' }
+          python admin_tool/windows_installer/release_metadata.py @arguments
           if ($LASTEXITCODE -ne 0) { throw 'Release evidence generation failed' }
       - name: Upload verified artifacts and publish
         id: publish

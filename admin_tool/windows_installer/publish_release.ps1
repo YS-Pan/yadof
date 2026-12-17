@@ -1,4 +1,4 @@
-# Run after isolated acceptance and release_metadata.py from the repository root.
+# Run after the selected acceptance checks and release_metadata.py from the repository root.
 $ErrorActionPreference = 'Stop'
 $tag = "v$env:YADOF_VERSION"
 $api = "repos/$env:GH_REPO/releases"
