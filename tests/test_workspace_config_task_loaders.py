@@ -148,6 +148,35 @@ def test_config_accepts_explicit_absolute_task_path(tmp_path: Path) -> None:
     assert config.JOB_TEMPLATE_DIR == external.resolve()
 
 
+def test_registered_surrogate_controls_defaults_precedence_and_reload(tmp_path: Path) -> None:
+    context = _task_files(tmp_path / "workspace", limit=2, offset=1)
+    initial = load_config(context)
+    assert initial.OPTIMIZE_SURROGATE_ALPHA == 1
+    assert initial.OPTIMIZE_SURROGATE_BETA == 0
+    assert initial.source_for("OPTIMIZE_SURROGATE_ALPHA") == "package default"
+
+    context.config_file.write_text(
+        "OPTIMIZE_SURROGATE_ALPHA = 3\nOPTIMIZE_SURROGATE_BETA = 2\n",
+        encoding="utf-8",
+    )
+    configured = load_config(context)
+    assert configured.OPTIMIZE_SURROGATE_ALPHA == 3
+    assert configured.OPTIMIZE_SURROGATE_BETA == 2
+    assert configured.source_for("OPTIMIZE_SURROGATE_ALPHA").startswith("workspace config:")
+    overridden = load_config(context, overrides={"OPTIMIZE_SURROGATE_BETA": 4})
+    assert overridden.OPTIMIZE_SURROGATE_ALPHA == 3
+    assert overridden.OPTIMIZE_SURROGATE_BETA == 4
+    assert overridden.source_for("OPTIMIZE_SURROGATE_BETA") == "temporary override"
+
+    context.config_file.write_text(
+        "OPTIMIZE_SURROGATE_ALPHA = 1\nOPTIMIZE_SURROGATE_BETA = 0\n",
+        encoding="utf-8",
+    )
+    reloaded = load_config(context)
+    assert (reloaded.OPTIMIZE_SURROGATE_ALPHA, reloaded.OPTIMIZE_SURROGATE_BETA) == (1, 0)
+    assert configured.OPTIMIZE_SURROGATE_ALPHA == 3  # Earlier snapshots remain immutable.
+
+
 def test_config_preserves_explicit_context_paths_until_file_override(tmp_path: Path) -> None:
     base = _task_files(tmp_path / "workspace", limit=2, offset=1)
     explicit_jobs = tmp_path / "external_jobs"
@@ -172,6 +201,12 @@ def test_config_preserves_explicit_context_paths_until_file_override(tmp_path: P
         ("OPTIMIZE_POPULATION_SIZE = 'many'\n", "must be an integer"),
         ("OPTIMIZE_BATCH_SIZE = 0\n", "must be >= 1"),
         ("OPTIMIZE_INITIAL_POPULATION_SIZE = True\n", "must be an integer"),
+        ("OPTIMIZE_SURROGATE_ALPHA = 0\n", "must be >= 1"),
+        ("OPTIMIZE_SURROGATE_ALPHA = True\n", "must be an integer"),
+        ("OPTIMIZE_SURROGATE_ALPHA = 1.5\n", "must be an integer"),
+        ("OPTIMIZE_SURROGATE_BETA = -1\n", "must be >= 0"),
+        ("OPTIMIZE_SURROGATE_BETA = False\n", "must be an integer"),
+        ("OPTIMIZE_SURROGATE_BETA = 'zero'\n", "must be an integer"),
         (
             "EVALUATION_MODE = 'cluster'\n",
             "must be one of",
@@ -206,8 +241,6 @@ def test_config_rejects_unknown_names_types_and_modes(
         "OPTIMIZE_CROSSOVER_ETA",
         "OPTIMIZE_MUTATION_ETA",
         "OPTIMIZE_DIM_MUT_PER_INDIVIDUAL",
-        "OPTIMIZE_SURROGATE_ALPHA",
-        "OPTIMIZE_SURROGATE_BETA",
         "OPTIMIZE_SURROGATE_GAMMA",
         "OPTIMIZE_SURROGATE_EXPLORATION_FRACTION",
         "SURROGATE_CONSTANT_ATOL",

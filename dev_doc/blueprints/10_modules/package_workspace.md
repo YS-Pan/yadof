@@ -2,6 +2,13 @@
 
 ## Responsibility
 
+The core registry also exposes optional program inputs
+`OPTIMIZE_SURROGATE_ALPHA=1` (positive integer) and
+`OPTIMIZE_SURROGATE_BETA=0` (nonnegative integer), with normal precedence and
+generation snapshots. A consuming workspace program owns the `(1, 0)` full-real
+branch and explicitly binds enabled values through `gpsaf_settings`; model
+components still consume their factory-owned immutable settings.
+
 The foundation separates immutable installed framework resources from mutable,
 explicitly selected user workspaces. Distribution metadata has one version source
 and one console entry point. Wheel/sdist membership is allowlisted around package

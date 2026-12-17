@@ -4,6 +4,9 @@
 
 - `workspace` resolves, initializes, and validates explicit writable workspaces.
 - `config` builds immutable effective campaign configuration.
+- Its registered alpha/beta program controls are captured at generation boundaries;
+  a consuming workspace program chooses the real-only or assisted lifecycle and
+  passes enabled values through component factories.
 - `task_loader` and `task_snapshot` isolate workspace modules and provide one
   coherent task definition per generation.
 - `_resources` supplies read-only templates, adapters, worker support, and installed

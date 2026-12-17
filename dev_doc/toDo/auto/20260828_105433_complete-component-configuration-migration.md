@@ -15,6 +15,12 @@
 
 ## 目标
 
+2026-12-17 用户明确要求重新注册 `OPTIMIZE_SURROGATE_ALPHA` 和
+`OPTIMIZE_SURROGATE_BETA`，作为带校验和 generation snapshot 的程序控制输入，
+默认 `(1, 0)`。这是本迁移规则的明确例外，不是漏迁移：消费程序先决定是否完全跳过
+代理生命周期，启用时仍显式调用 `gpsaf_settings(alpha=..., beta=...)`，组件 runtime
+继续只使用其绑定 settings。以后做本有界检查时保留这一用户选择。
+
 - 在以后正常任务自然触及配置、优化、surrogate、workspace/template、benchmark 或对应
   文档/测试时，对已进入范围的文件和直接相关调用链做一次有界迁移一致性检查。
 - 发现可证明的漏迁移后，完成最小但完整的修复，使算法/代理专用参数继续只有

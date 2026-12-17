@@ -18,7 +18,21 @@ Common core workspace settings include `EVALUATION_MODE`, `EVALUATION_TIMEOUT_SE
 `OPTIMIZE_INITIAL_POPULATION_SIZE`,
 `OPTIMIZE_SMOKE_TEST_ENABLED`, `OPTIMIZE_RANDOM_SEED`,
 `OPTIMIZE_ARCHIVE_KEY_DECIMALS`, `OPTIMIZE_SURROGATE_MAX_TRAINING_LAG`, and
-HTCondor request/calibration/timeout settings. Search, GPSAF, and surrogate model
+HTCondor request/calibration/timeout settings. The registered optional program
+inputs `OPTIMIZE_SURROGATE_ALPHA` and `OPTIMIZE_SURROGATE_BETA` default to `1` and
+`0`. Alpha must be an integer >= 1 and beta an integer >= 0. They follow the same
+defaults/workspace/override precedence and generation snapshot rules as other core
+settings. Programs that use them explicitly forward the captured values to
+`gpsaf_settings(alpha=..., beta=...)`.
+
+A program offering a full surrogate switch must branch before constructing a
+model or materializing training data: `(1, 0)` calls `full_real_search()` directly;
+`alpha > 1 or beta > 0` enables the program's GPSAF/model lifecycle. Guard initial
+fits, error estimation, checkpoint use, prediction, background fitting and joins
+with the same condition. Changing these config values does not rewrite arbitrary
+user programs or override explicit factory arguments automatically.
+
+Other search, GPSAF, and surrogate model
 parameters are explicit keyword arguments in the `submit/optimization.py` program;
 they are not core config settings and cannot be changed with a temporary config
 override. Task
@@ -42,8 +56,6 @@ value from `config.py` to the corresponding factory call in
 | `OPTIMIZE_CROSSOVER_ETA` | both pymoo factories: `crossover_eta` |
 | `OPTIMIZE_MUTATION_ETA` | both pymoo factories: `mutation_eta` |
 | `OPTIMIZE_DIM_MUT_PER_INDIVIDUAL` | both pymoo factories: `mutated_dimensions_per_individual` |
-| `OPTIMIZE_SURROGATE_ALPHA` | `gpsaf_settings(alpha=...)` |
-| `OPTIMIZE_SURROGATE_BETA` | `gpsaf_settings(beta=...)` |
 | `OPTIMIZE_SURROGATE_GAMMA` | `gpsaf_settings(gamma=...)` |
 | `OPTIMIZE_SURROGATE_EXPLORATION_FRACTION` | `gpsaf_settings(exploration_fraction=...)` |
 | `SURROGATE_CONSTANT_ATOL` | `conditional_inr(constant_atol=...)` |
