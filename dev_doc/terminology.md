@@ -68,6 +68,7 @@
 | `PARAMETERS` | Canonical unassigned `Parameter` objects in workspace `job_template/parameters_constraints.py`; each job receives a fresh assigned snapshot. |
 | `expensive evaluation` | A real simulator/custom workflow producing rawData and lifecycle metadata, never authoritative cost. |
 | `rawData` | Durable task evidence in schema-versioned direct `rawData/*.npz` files; subdirectories and non-`.npz` entries are invalid. |
+| `rawData processor` | Optional submit-side `submit/rawdata_processor.py` function `process_rawdata(rawdata)`. When `RAWDATA_PROCESSOR` is true, it transforms each new real sample once before recording. Its output replaces any job rawData files and becomes the input to downstream consumers. |
 | `rawData field selector` | The stable two-part identity `(direct NPZ basename including .npz, resolved main array key)`. The main key is the current rawData contract's `values`-before-`data` resolution. Optional `metadata.rawdata_name` and mapping traversal order are never selector identity. |
 | `structured rawData sample` | One complete transient named set of schema-compatible rawData payloads. A posterior sample retains every frozen field template, axis, unit, metadata value, main shape, and dtype representation so current `calc_cost.py` can consume it; it is not a flat target vector or recorded evidence. |
 | `rawData.zip` | Distributed transport archive created on the execute node and explicitly returned by HTCondor instead of `rawData/`; every member is a direct `.npz` basename with no enclosing directory. |

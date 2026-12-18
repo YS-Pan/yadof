@@ -14,6 +14,10 @@ while each embedded rawData NPZ keeps its independent schema contract.
 
 ## Recording contract
 
+When the evaluation manager runs a workspace rawData processor, the validated
+output enters the normal evidence envelope. Historical readers, direct evidence
+imports, cost reinterpretation and recovery never load the callback.
+
 Owned envelopes store raw variables once per individual, job/run/generation
 provenance,
 workflow timing, status, and diagnostic metadata. RawData member metadata is scrubbed

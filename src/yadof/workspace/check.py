@@ -11,7 +11,7 @@ import sys
 from typing import Literal
 
 from .._version import __version__
-from ..config import LoadedConfig, load_config
+from ..config import RAWDATA_PROCESSOR_FILE, LoadedConfig, load_config
 from ..job_template import (
     RAWDATA_SCHEMA_VERSION,
     validate_rawdata_directory,
@@ -137,7 +137,7 @@ def _check_marker(
     _finding(findings, "ok", "workspace template", template.name)
     for item in template.files:
         path = workspace.root.joinpath(*item.destination.parts)
-        if not path.is_file():
+        if not item.optional and not path.is_file():
             _finding(findings, "error", "workspace structure", f"missing required file: {path}")
     return marker
 
@@ -160,6 +160,16 @@ def _check_config(
 
 
 def _check_task(config: LoadedConfig, findings: list[CheckFinding]) -> None:
+    if config.RAWDATA_PROCESSOR:
+        from ..evaluate_manager.rawdata_processor import load_rawdata_processor
+
+        try:
+            load_rawdata_processor(config.workspace)
+        except (Exception, SystemExit) as exc:
+            _finding(findings, "error", "rawData processor", str(exc))
+        else:
+            _finding(findings, "ok", "rawData processor", "validated submit/rawdata_processor.py")
+
     task = None
     try:
         task = validate_task(config.workspace)
@@ -181,6 +191,11 @@ def _check_task(config: LoadedConfig, findings: list[CheckFinding]) -> None:
         else:
             program = inspection.program
             assert program is not None
+            if config.RAWDATA_PROCESSOR and RAWDATA_PROCESSOR_FILE in program.helpers:
+                _finding(
+                    findings, "error", "rawData processor",
+                    "remove rawdata_processor.py from optimization program helpers",
+                )
             _finding(
                 findings,
                 "ok",

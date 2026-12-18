@@ -37,6 +37,7 @@ class TemplateFile:
     source: PurePosixPath
     destination: PurePosixPath
     content: bytes
+    optional: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +146,10 @@ def load_workspace_template(name: str = DEFAULT_TEMPLATE_NAME) -> WorkspaceTempl
                 f"could not read template resource {source.as_posix()}: {exc}"
             ) from exc
         destinations.add(destination)
-        files.append(TemplateFile(source, destination, content))
+        optional = entry.get("optional", False)
+        if not isinstance(optional, bool):
+            raise WorkspaceInitError(f"template manifest files[{index}].optional must be bool")
+        files.append(TemplateFile(source, destination, content, optional))
     if not files:
         raise WorkspaceInitError("template manifest must define at least one file")
     return WorkspaceTemplate(
@@ -192,7 +196,7 @@ def _validate_existing_workspace(root: Path, template: WorkspaceTemplate) -> Ini
     missing = [
         _target_path(root, item.destination)
         for item in template.files
-        if not _target_path(root, item.destination).is_file()
+        if not item.optional and not _target_path(root, item.destination).is_file()
     ]
     if missing:
         listing = "\n".join(f"- {path}" for path in missing)

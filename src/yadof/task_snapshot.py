@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from typing import Mapping
 
-from .config import LoadedConfig
+from .config import RAWDATA_PROCESSOR_FILE, LoadedConfig
 from .job_template import api as job_template_api
 from .workspace import WorkspaceContext
 
@@ -97,18 +97,28 @@ def create_generation_snapshot(
         job_hashes = _source_hashes(snapshot_job_template, prefix="job_template")
         hashes = {**submit_hashes, **job_hashes, **frozen_program_hashes}
         semantic_config = _semantic_config(config)
+        # The processor changes new observations. Editing it does not reinterpret
+        # evidence already stored by an earlier generation.
+        interpretation_sources = dict(submit_hashes)
+        processor_hash = interpretation_sources.pop(f"submit/{RAWDATA_PROCESSOR_FILE}", None)
+        if config.RAWDATA_PROCESSOR and processor_hash is None:
+            raise ValueError(
+                "RAWDATA_PROCESSOR requires submit/rawdata_processor.py as an independent "
+                "generation source, outside the optimization program's helpers"
+            )
         interpretation_fingerprint = _hash_json(
             {
                 "parameter_source": hashes.get(
                     "job_template/parameters_constraints.py",
                     "",
                 ),
-                "submit_sources": submit_hashes,
+                "submit_sources": interpretation_sources,
             }
         )
         evaluation_fingerprint = _hash_json(
             {
                 "job_template_sources": job_hashes,
+                "rawdata_processor": processor_hash if config.RAWDATA_PROCESSOR else None,
                 "config": semantic_config,
             }
         )

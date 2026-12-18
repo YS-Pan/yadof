@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from .._version import __version__
-from ..config import LoadedConfig, load_config
+from ..config import SUBMIT_ONLY_FILES, LoadedConfig, load_config
 from ..job_template import (
     JobParameterTemplate,
     get_parameter_definition_signature,
@@ -117,7 +117,7 @@ def validate_task_payload(config: LoadedConfig) -> None:
     misplaced = [
         path
         for path in config.workspace.job_template_dir.iterdir()
-        if path.name.casefold() in {"calc_cost.py", "optimization.py"}
+        if path.name.casefold() in SUBMIT_ONLY_FILES
     ]
     if misplaced:
         details = ", ".join(str(path) for path in misplaced)

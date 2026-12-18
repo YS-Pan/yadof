@@ -17,6 +17,10 @@ class ConfigError(ValueError):
     """Raised when a workspace configuration is missing or invalid."""
 
 
+RAWDATA_PROCESSOR_FILE = "rawdata_processor.py"
+SUBMIT_ONLY_FILES = ("calc_cost.py", "optimization.py", RAWDATA_PROCESSOR_FILE)
+
+
 @dataclass(frozen=True, slots=True)
 class SettingSpec:
     """One authoritative core setting declaration."""
@@ -60,6 +64,7 @@ _CORE_SETTING_SPECS: tuple[SettingSpec, ...] = (
     _spec("HISTORY_WRITER_MAX_CONSECUTIVE_FAILURES", 3, "positive_int", reload_policy="session_frozen"),
     # Evaluation backend.
     _spec("EVALUATION_MODE", "local", "choice", choices=("fast", "local", "distributed")),
+    _spec("RAWDATA_PROCESSOR", False, "bool"),
     _spec("EVALUATION_TIMEOUT_SEC", 6 * 60 * 60, "positive_real"),
     _spec("LOCAL_EVALUATION_MAX_WORKERS", 8, "positive_int"),
     _spec("LOCAL_RESOURCE_AUTODETECT_ENABLED", True, "bool"),
@@ -277,7 +282,7 @@ def _merge_layer(
         sources[name] = source
 
 
-def _validate_task_paths(workspace: WorkspaceContext) -> None:
+def _validate_task_paths(workspace: WorkspaceContext, *, process_rawdata: bool) -> None:
     if not workspace.root.is_dir():
         raise ConfigError(f"workspace directory does not exist: {workspace.root}")
     if not workspace.submit_dir.is_dir():
@@ -289,9 +294,9 @@ def _validate_task_paths(workspace: WorkspaceContext) -> None:
             f"workspace job_template directory does not exist: {workspace.job_template_dir}"
         )
     misplaced = [
-        name
-        for name in ("calc_cost.py", "optimization.py")
-        if (workspace.job_template_dir / name).exists()
+        path.name
+        for path in workspace.job_template_dir.iterdir()
+        if path.name.casefold() in SUBMIT_ONLY_FILES
     ]
     if misplaced:
         raise ConfigError(
@@ -315,6 +320,8 @@ def _validate_task_paths(workspace: WorkspaceContext) -> None:
         if workspace.requires_optimization_source
         else ("calc_cost.py",)
     )
+    if process_rawdata:
+        submit_required += (RAWDATA_PROCESSOR_FILE,)
     submit_missing = [
         name for name in submit_required if not (workspace.submit_dir / name).is_file()
     ]
@@ -403,7 +410,7 @@ def load_config(
         values[name] = path
     _validate_workspace_path_boundaries(effective_workspace)
     if validate_task_paths:
-        _validate_task_paths(effective_workspace)
+        _validate_task_paths(effective_workspace, process_rawdata=bool(values["RAWDATA_PROCESSOR"]))
     return LoadedConfig(
         workspace=effective_workspace,
         values=MappingProxyType(values),

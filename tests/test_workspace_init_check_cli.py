@@ -22,6 +22,7 @@ EXPECTED_WORKSPACE_FILES = {
     "job_template/workflow.py",
     "submit/calc_cost.py",
     "submit/optimization.py",
+    "submit/rawdata_processor.py",
 }
 
 FORBIDDEN_FRAMEWORK_PATHS = {

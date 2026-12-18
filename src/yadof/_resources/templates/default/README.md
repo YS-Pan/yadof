@@ -10,8 +10,10 @@ task-variable calculation and calls package worker support for invariant lifecyc
 metadata, execute identity, paths, and transport. It selects no simulator, vendor,
 model/input filename, adapter, or physical result.
 
-The template's fixed `submit/` root contains current cost interpretation and the
-complete optimization composition. Its `optimization.py` composes GPSAF with
+The template's fixed `submit/` root contains the optional `rawdata_processor.py`,
+current cost interpretation and the complete optimization composition. The
+processor only returns its input. Users supply the task rules and enable
+`RAWDATA_PROCESSOR` in `config.py`. The starter `optimization.py` composes GPSAF with
 objective-count-selected pymoo GA/NSGA-III and conditional INR. The evaluate-side
 `job_template/` retains canonical parameters and workflow only; prepared jobs never
 receive submit sources.

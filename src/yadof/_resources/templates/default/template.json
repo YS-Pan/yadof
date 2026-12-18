@@ -21,6 +21,11 @@
       "destination": "job_template/workflow.py"
     },
     {
+      "source": "workspace/submit/rawdata_processor.py",
+      "destination": "submit/rawdata_processor.py",
+      "optional": true
+    },
+    {
       "source": "workspace/submit/calc_cost.py",
       "destination": "submit/calc_cost.py"
     },

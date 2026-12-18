@@ -78,6 +78,10 @@ for separately authorized real adapter smoke or performance work.
   rawData, local validation, reusable cost/rawData helpers, dynamic cost, and
   persistence atomicity, including bounded slow-tail algebraic costs and task
   fallback `1.0`;
+- rawData processor opt-in, identity template and existing-workspace compatibility,
+  per-generation refresh, callback failure isolation, file and ZIP rollback,
+  and consistent cost, training and multi-objective search in all modes using
+  simulated HTCondor return for transport coverage;
 - backend-neutral finalization; immutable segments; exact unpublished count/byte
   budgets; float32/float64 large-candidate singleton publication; full-budget
   backpressure, same-batch retry, fatal writer propagation, and shutdown durability;

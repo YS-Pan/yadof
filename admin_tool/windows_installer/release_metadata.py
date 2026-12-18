@@ -75,23 +75,24 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = '''## 加快不等长曲线的 Conditional INR 训练
+    notes = '''## 独立的 rawData 处理器
 
-解码器按实际批大小分块，并复用每个设计和字段的首层计算。以 16 个样本、约 5 万个观测点、默认分块参数为例，原先每批分约 13 次解码，现在一次即可完成。无需更改配置。
+新工作区会生成 `submit/rawdata_processor.py`，`config.py` 中的 `RAWDATA_PROCESSOR` 默认关闭。模板只包含两行，具体处理规则由用户按任务编写。
 
-训练仍使用各条曲线的实测坐标，保留原有的分字段抽样、设计等权和字段等权规则。训练轮数、模型规模和检查点格式保持不变。浮点运算顺序的变化可能带来微小数值差异。
+```python
+def process_rawdata(rawdata):
+    return rawdata
+```
 
-## 修复跨代训练与 GPSAF 筛选
+启用 `RAWDATA_PROCESSOR = True` 后，提交端会在每次真实评估成功后、归档前调用一次处理器。输入包含该样本的全部字段，按 `.npz` 文件名索引。返回完整的处理结果，数据长度变化时请同步更新坐标和元数据。
 
-此前，追加不等长曲线会改变训练集的结构签名。按签名变化预训练的工作区会在每代仿真前等待训练，并反复清空预测误差。此时 α 仍能选样，β 和 HV 增益筛选却一直等待预热完成。
-
-- 兼容样本增加时，`training.schema_signature` 保持稳定。模型可以使用上一代检查点选样，并在本代评估期间训练。每条观测的坐标和数值仍参与训练内容校验。
-- 清洗程序可以通过 `conditional_inr(sample_metadata_keys=("endpoint", "tail_filter"))` 声明随样本变化的元数据。真实数据保留这些标记，预测模板会去掉它们。字段、单位和轴定义仍需一致。
-- 新增 `surrogate_training_schema_signature` 诊断，便于区分字段变化和训练数据增长。
+- **本地和 HTCondor 任务会用处理结果覆盖对应 job 的 `rawData/*.npz` 及 `rawData.zip`。** 如需保留原始测量，请提前另行保存。fast 模式在内存中处理。
+- cost、NSGA-III 和代理训练直接使用同一份归档数据。读取历史、重算目标值和生成预测时不会重复执行处理器。
+- 处理异常或输出无效时，框架记录该候选的 `rawdata_processing` 错误，并跳过该样本的计分和训练。
 
 ## 已有工作区
 
-升级保留工作区的优化程序。自定义程序应使用 `training.schema_signature` 判断字段兼容性，并在同一次运行中保留 `GPSAFErrorState`。启用 β 和 HV 筛选后，首次代理评估仍需积累真实预测误差。后续可通过 `beta_error_ready=true`、`beta_candidate_count` 大于零和 `beta_selection=history-hypervolume-greedy` 核实筛选是否执行。
+升级保留现有文件和历史记录。按需自行添加 `submit/rawdata_processor.py` 和配置开关，将原有清洗逻辑集中到处理器，移除重复调用，再运行 `yadof check --workspace PATH`。新规则只作用于新评估，运行中的修改从下一代生效。
 
 '''
     if args.python_only:

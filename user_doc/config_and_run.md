@@ -12,7 +12,7 @@ Unknown uppercase settings and invalid values fail before a batch starts. Loadin
 never rewrites config. Use `yadof check --workspace PATH` to see the selected mode
 and validate paths.
 
-Common core workspace settings include `EVALUATION_MODE`, `EVALUATION_TIMEOUT_SEC`,
+Common core workspace settings include `EVALUATION_MODE`, `RAWDATA_PROCESSOR`, `EVALUATION_TIMEOUT_SEC`,
 `LOCAL_EVALUATION_MAX_WORKERS`, `FAST_EVALUATION_MAX_WORKERS`,
 `FAST_EVALUATION_SCRATCH_DIR`, `OPTIMIZE_POPULATION_SIZE`, `OPTIMIZE_BATCH_SIZE`,
 `OPTIMIZE_INITIAL_POPULATION_SIZE`,
@@ -24,6 +24,13 @@ inputs `OPTIMIZE_SURROGATE_ALPHA` and `OPTIMIZE_SURROGATE_BETA` default to `1` a
 defaults/workspace/override precedence and generation snapshot rules as other core
 settings. Programs that use them explicitly forward the captured values to
 `gpsaf_settings(alpha=..., beta=...)`.
+
+`RAWDATA_PROCESSOR` is a boolean that defaults to `False`. Set it to `True` to
+run [submit/rawdata_processor.py](optimization_workflow.md#optional-rawdata-processor)
+once for each new successful evaluation, including smoke tests. **This replaces
+the job's rawData files and ZIP before recording.** Fast mode processes the same
+payload in memory. Changes take effect at a generation boundary and leave
+previously recorded data untouched.
 
 A program offering a full surrogate switch must branch before constructing a
 model or materializing training data: `(1, 0)` calls `full_real_search()` directly;

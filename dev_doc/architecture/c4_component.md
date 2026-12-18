@@ -43,6 +43,10 @@
   diagnostic mechanisms.
 - Resource components retain backend observations and advisory capacity estimates
   without changing task evidence or clamping an explicit fast/local worker cap.
+- The independent submit-side rawData processor runs only on successful new
+  measurements. Its workspace callback owns task rules. Evaluation support
+  isolates the callback, validates and detaches output, and replaces file-backed
+  data before evidence admission.
 - The common finalizer owns rawData validation/ownership, bounded group admission,
   committed-receipt coordination, stable-order current-cost interpretation, and
   result construction. Handle results contain only payload-free finalized rows and

@@ -17,6 +17,9 @@
   frozen program hashes/fingerprint into provenance and the complete snapshot ID
   without treating them as generation-reloaded interpretation sources.
 - Exclude recorder infrastructure config from semantic task fingerprints.
+- Attribute the enabled processor source digest to evaluation. Exclude its entry
+  from cost interpretation so an edit alone leaves previously recorded samples
+  and their derived costs intact. Keep the entry outside frozen program helpers.
 
 ## Invariants
 

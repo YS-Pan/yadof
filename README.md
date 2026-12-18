@@ -10,20 +10,18 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.10** ·
+**Source version 0.10.0** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
 [Examples](examples/README.md) ·
 [Benchmark results](#compare-optimization-programs)
 
-Version 0.9.10 speeds up Conditional INR training on unequal-length curves.
-The decoder groups observed points across the batch and reuses the computations
-shared by a design and field. The field layout signature stays stable as samples
-arrive on different grids. Programs that prefit on schema changes can overlap
-training with evaluation and retain the error history needed for [GPSAF beta
-selection](user_doc/gpsaf.md). The [configuration guide](user_doc/config_and_run.md#surrogate-training-data-checks)
-explains how to declare per-sample metadata from data cleaning.
+Version 0.10.0 adds an optional [rawData processor](user_doc/optimization_workflow.md#optional-rawdata-processor).
+New workspaces include a pass-through `submit/rawdata_processor.py`. Add your
+task's rules there and set `RAWDATA_PROCESSOR = True` in `config.py` to process
+each successful evaluation before recording, scoring and training. This replaces
+the job's rawData files and ZIP. The default is off.
 Upgrades from before 0.6 still require the [fast-workspace migration guide](user_doc/migration_0_6.md).
 
 ## Why yadof?
@@ -36,7 +34,8 @@ rerunning the simulator, provided the recorded data still fits the task.
 ```mermaid
 flowchart LR
     P["Design parameters"] --> R["Real simulation"]
-    R --> D["Saved raw outputs"]
+    R --> P1["Optional rawData processing"]
+    P1 --> D["Saved raw outputs"]
     D --> C["Current cost function"]
     P --> S["Surrogate model"]
     S --> Q["Predicted raw outputs"]
@@ -60,7 +59,7 @@ outputs pass through the current task's cost function.
 ## Try the starter task
 
 Download the wheel, source distribution or Windows x64 MSI from the
-[0.9.10 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.10).
+[0.10.0 release](https://github.com/YS-Pan/yadof/releases/tag/v0.10.0).
 The MSI installs the GUI, CLI and private Python dependencies. Provision HTCondor,
 frp and solver packages separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
@@ -70,7 +69,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.10-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.10.0-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 

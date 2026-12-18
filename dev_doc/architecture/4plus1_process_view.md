@@ -17,7 +17,11 @@ sequenceDiagram
         E->>T: assigned values and isolated execution context
         T-->>E: rawData or failure diagnostics
         E->>F: backend-neutral result
-        F->>F: validate and own evidence
+        F->>F: validate and own returned rawData
+        opt successful result with RAWDATA_PROCESSOR enabled
+            F->>F: process once and validate the complete output
+            F->>F: replace prepared job NPZ files and ZIP when present
+        end
         F->>R: bounded prepared-evidence group
         R-->>F: committed or failed receipt
         F->>C: calculate current cost in population order

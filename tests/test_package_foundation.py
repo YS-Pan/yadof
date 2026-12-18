@@ -462,6 +462,7 @@ def _verify_external_workspace_commands(wheel_path: Path) -> None:
                 "job_template/workflow.py",
                 "submit/calc_cost.py",
                 "submit/optimization.py",
+                "submit/rawdata_processor.py",
                 "recorded_data/segments",
             } <= workspace_paths
             assert any(path.endswith(".zip") for path in workspace_paths)
@@ -816,6 +817,9 @@ def test_wheel_sdist_and_clean_external_install(tmp_path: Path) -> None:
         ) in wheel_names
         assert (
             "yadof/_resources/templates/default/workspace/submit/optimization.py"
+        ) in wheel_names
+        assert (
+            "yadof/_resources/templates/default/workspace/submit/rawdata_processor.py"
         ) in wheel_names
         assert (
             "yadof/_resources/templates/default/workspace/job_template/calc_cost.py"

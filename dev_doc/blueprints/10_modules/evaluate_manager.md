@@ -31,7 +31,7 @@ scaling, and returns one immutable per-job estimate.
 `job_files.py` creates a collision-safe directory, copies only evaluate-side
 `job_template/` inputs while excluding runtime artifacts (including current/legacy
 worker profile/temp directories) and canonical unassigned parameters, rejects
-misplaced `calc_cost.py`/`optimization.py`, and excludes direct
+misplaced `calc_cost.py`, `rawdata_processor.py` or `optimization.py`, and excludes direct
 `job_template/` children whose names end case-insensitively with `.aedtresults` or
 `.aedt.lock`. The suffix filter is intentionally top-level only. Preparation then
 materializes a self-contained assigned parameter snapshot, copies only package
@@ -156,6 +156,16 @@ publish `resource_cpu_usage_cores`, `resource_memory_usage_mib`, and
 the same calibration module; only backend-specific enforcement remains separate.
 
 ## Recording and cost return
+
+`rawdata_processor.py` loads the optional submit callback once per batch from
+the generation snapshot. Its input is a writable mapping of all filenames for
+one sample to arrays and parsed metadata. Validate the complete nonempty output,
+detach every returned array and encode metadata consistently across modes.
+For prepared jobs, stage the new flat NPZ directory and ZIP together on the job
+volume, reject linked paths, and roll back the directory if ZIP replacement
+fails. A processing error produces a durable per-candidate diagnostic and no
+completed sample. The worker, cost, optimizer, history and prediction code have
+no processing responsibilities.
 
 `finalizer.py` converts file-backed or memory-backed evidence to owned validated
 envelopes, groups admission by the frozen recorder targets, waits for committed

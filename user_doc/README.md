@@ -81,11 +81,15 @@ pip-only environment; the installed index describes them but does not embed them
 
 ## Task/framework code boundary
 
-Put code in `job_template/workflow.py`, `submit/calc_cost.py`, or
+Put code in `job_template/workflow.py`, `submit/rawdata_processor.py`, `submit/calc_cost.py`, or
 `submit/optimization.py` only when it can change because the
 optimization task changes. Examples include simulator/project/design selection,
 task parameters, measurements to export, rawData interpretation, objective
 definitions, thresholds, and objective-relevant regions.
+
+Keep measurement cleaning in [the optional rawData processor](optimization_workflow.md#optional-rawdata-processor).
+The evaluation manager runs it before recording new evidence. The cost module,
+optimization program and surrogate consume the processed data directly.
 
 Code that does not change between optimization tasks belongs in yadof. A fast-
 compatible task puts its shared rawData-producing kernel in `evaluation.py`; a

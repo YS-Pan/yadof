@@ -18,6 +18,7 @@ from ..recorded_data.session import (
     RecordingError,
 )
 from ..task_snapshot import GenerationTaskSnapshot
+from .rawdata_processor import RawDataProcessor, load_rawdata_processor, process_result
 from .types import JobResult
 
 
@@ -63,6 +64,9 @@ class ResultFinalizationCoordinator:
         self._interpreter_context = None
         self._interpreter = None
         config = snapshot.config
+        self._processor = (
+            load_rawdata_processor(config.workspace) if config.RAWDATA_PROCESSOR else None
+        )
         self._group_count_limit = int(config.HISTORY_SEGMENT_MAX_CANDIDATES)
         self._group_bytes_limit = int(config.HISTORY_SEGMENT_TARGET_BYTES)
 
@@ -92,6 +96,7 @@ class ResultFinalizationCoordinator:
             self._snapshot,
             position,
             result,
+            processor=self._processor,
             group_id=group_id,
             completed_at=(
                 time.monotonic() if completed_at is None else float(completed_at)
@@ -335,6 +340,7 @@ def _prepare_result(
     index: int,
     result: JobResult,
     *,
+    processor: RawDataProcessor | None,
     group_id: str,
     completed_at: float,
 ) -> _PreparedResult:
@@ -360,6 +366,7 @@ def _prepare_result(
         owned = ()
         durable_status = result.status
     else:
+        failure_stage = "rawdata_validation"
         try:
             source = (
                 result.raw_data_items
@@ -367,11 +374,23 @@ def _prepare_result(
                 else tuple(Path(path) for path in result.raw_data_paths)
             )
             owned = own_rawdata_source(source)
-        except Exception as exc:  # Invalid rawData is not completed evidence.
+            if processor is not None:
+                failure_stage = "rawdata_processing"
+                metadata["rawdata_processor_sha256"] = snapshot.source_hashes[
+                    "submit/rawdata_processor.py"
+                ]
+                owned = process_result(
+                    processor,
+                    owned,
+                    job_dir=result.job_dir,
+                    jobs_dir=snapshot.config.workspace.jobs_dir,
+                )
+                metadata["raw_data_files"] = [item.filename for item in owned]
+        except (Exception, SystemExit) as exc:  # Invalid rawData is not completed evidence.
             metadata.update(
                 {
                     "status": "error",
-                    "failure_stage": "rawdata_validation",
+                    "failure_stage": failure_stage,
                     "error_type": type(exc).__name__,
                     "error_message": str(exc),
                     "failed_at": _now_text(),

@@ -59,12 +59,14 @@ facades over this same lifecycle.
 
 Prepared jobs contain task inputs, one assigned parameter snapshot, and the small
 package-owned worker support needed for invariant execute-side lifecycle. They do
-not contain the yadof package or submit-side cost/optimization code.
+not contain the yadof package or submit-side processing, cost or optimization code.
 
 ## Finalization and persistence
 
 All backends produce the same logical result shape. The common population-scoped
-finalizer validates and owns rawData, groups prepared envelopes against the
+finalizer validates and owns rawData. When enabled, the workspace processor runs
+once on each valid real sample before admission. The finalizer validates the
+output, replaces any job files and groups prepared envelopes against the
 recorder's existing count/byte targets, and waits for committed publication
 receipts. Only then does it apply the frozen current task cost policy in stable
 population order and expose result rows. The recorder publishes immutable segments

@@ -30,6 +30,9 @@ objective, posterior model, or acquisition rule.
   A normal `workflow.py` creates a session, calls the same kernel, closes it in
   `finally`, and serializes those payloads so
   fast/local task algorithms do not drift.
+- `submit/rawdata_processor.py` is the optional task-owned transformation for
+  newly returned samples. Its output follows the named rawData contract and
+  becomes the recorded evidence. Keep task rules separate from cost and search.
 - `submit/calc_cost.py` reports objective names and contains task-specific rawData
   interpretation, objective definitions, thresholds, and calculators. It cannot
   select or weight surrogate training positions; validation rejects the removed

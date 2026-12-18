@@ -21,7 +21,9 @@ Runtime package worker support adds lifecycle metadata including execute-side
 `execute_machine`,
 local/Condor logs and submit diagnostics,
 `rawData.zip` in distributed mode, and direct restored/locally generated
-`rawData/*.npz`. `calc_cost.py`, workspace/global config packages, yadof source,
+`rawData/*.npz`. Before recording a successful job, the optional submit-side
+processor replaces these files and the flat ZIP with one validated result.
+`rawdata_processor.py`, `calc_cost.py`, workspace/global config packages, yadof source,
 wheel/package archives, worker bootstraps/configs, and authoritative `cost.json` are
 forbidden.
 

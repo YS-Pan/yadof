@@ -32,11 +32,11 @@ class NamedRawDataItem:
 def validate_named_rawdata_items(
     items: Mapping[str, Mapping[str, object]],
 ) -> tuple[NamedRawDataItem, ...]:
-    """Validate a fast-task mapping without writing candidate files."""
+    """Validate one named in-memory sample without writing candidate files."""
 
     if not isinstance(items, Mapping):
         raise RawDataContractError(
-            "fast rawData output must be a mapping of .npz basenames to payloads"
+            "rawData output must be a mapping of .npz basenames to payloads"
         )
     output: list[NamedRawDataItem] = []
     seen: set[str] = set()
@@ -49,25 +49,27 @@ def validate_named_rawdata_items(
             or path.suffix.lower() != ".npz"
             or "/" in filename
             or "\\" in filename
+            or ":" in filename
+            or "\x00" in filename
         ):
             raise RawDataContractError(
-                f"fast rawData name must be a direct .npz basename: {filename!r}"
+                f"rawData name must be a direct .npz basename: {filename!r}"
             )
         folded = filename.casefold()
         if folded in seen:
             raise RawDataContractError(
-                f"fast rawData names must be unique ignoring case: {filename!r}"
+                f"rawData names must be unique ignoring case: {filename!r}"
             )
         seen.add(folded)
         if not isinstance(raw_payload, Mapping):
             raise RawDataContractError(
-                f"fast rawData payload for {filename!r} must be a mapping"
+                f"rawData payload for {filename!r} must be a mapping"
             )
         output.append(
             NamedRawDataItem(filename, validate_rawdata_item(raw_payload))
         )
     if not output:
-        raise RawDataContractError("fast task returned no rawData items")
+        raise RawDataContractError("task returned no rawData items")
     return tuple(output)
 
 

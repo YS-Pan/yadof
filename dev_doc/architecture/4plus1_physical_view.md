@@ -61,7 +61,7 @@ ephemeral and carry no durable history meaning.
 ```text
 <workspace>/
   config.py
-  submit/                  task cost and optimization composition
+  submit/                  optional rawData processor, task cost and optimization
   job_template/            evaluate-side task definition and assets
   jobs/                    prepared local/distributed executions
   recorded_data/           immutable candidate evidence and metadata events
@@ -76,6 +76,10 @@ Recorded segments are immutable and atomically published. Temporary, unrelated, 
 corrupt files are not treated as successful evidence. Fast evaluations have no
 durable candidate directory but enter the same recorder through owned memory-backed
 rawData.
+
+With `RAWDATA_PROCESSOR` enabled, the submit host stages validated NPZ files
+and their flat ZIP on the job volume before replacing both. The processor stays
+in `submit/`. Fast mode applies it in memory.
 
 ## Package artifacts
 

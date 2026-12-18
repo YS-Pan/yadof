@@ -6,6 +6,9 @@
   Optimizers use normalized coordinates; evaluations receive assigned task values.
 - **rawData** is schema-versioned task evidence. It retains physical measurements
   and metadata needed for later interpretation.
+- **rawData processor** is a task-owned transformation of one new sample on
+  the submit host. When enabled its output becomes the evidence for cost,
+  training and search. Replay and predicted samples bypass processing.
 - **Current cost** is the objective tuple produced by the current workspace cost
   policy from validated rawData. It is derived, not stored source truth.
 - **Prepared job** is one local or distributed candidate execution boundary. A fast

@@ -112,7 +112,12 @@ they never find user state relative to package source or a process-global projec
 `init` stages and validates a generic local template, then publishes it without
 overwriting existing files. The portable `.yadof/workspace.json` marker is published
 last and records the template name plus package/schema provenance; it does not
-authorize repair or file replacement. The template publishes `submit/calc_cost.py`, mandatory
+authorize repair or file replacement. The template publishes an optional
+`submit/rawdata_processor.py` containing only the identity function
+`process_rawdata(rawdata)`. Optional manifest entries are always installed on
+creation. Their absence alone does not invalidate an existing workspace or
+require a repair. Enabled processors must exist and pass the callable check.
+The template also publishes `submit/calc_cost.py`, mandatory
 `submit/optimization.py`, and canonical parameter/workflow sources below
 `job_template/`. The generic workflow contains only its task-specific calculation
 and calls package worker support, which records execute-side machine identity and

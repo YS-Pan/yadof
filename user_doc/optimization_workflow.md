@@ -148,7 +148,7 @@ intermediates, remote execution, or detailed job recovery are needed.
 ## 3. rawData and cost
 
 Each flat `.npz` item carries schema-versioned metadata and numerical arrays. The
-framework records raw evidence and derives cost through the current
+framework records the output of the optional processing step and derives cost through the current
 `submit/calc_cost.py`. Changing a cost policy therefore reinterprets history
 without rerunning simulation. Clear history when task semantics or rawData meaning
 become incompatible.
@@ -163,8 +163,49 @@ target. Use a multidimensional field only when its dimensions form one coherent
 physical grid or tensor whose joint meaning is part of the intended prediction
 contract.
 
+### Optional rawData processor
+
+`yadof init` creates `submit/rawdata_processor.py` with only the following function.
+
+```python
+def process_rawdata(rawdata):
+    return rawdata
+```
+
+Put all task-specific cleaning in this function. Set `RAWDATA_PROCESSOR = True`
+in the workspace's `config.py` and run `yadof check --workspace PATH`.
+An existing workspace can add this file and setting manually. With the setting
+omitted or `False`, the file is optional and the evaluation manager skips it.
+Repeating `init` leaves existing workspaces unchanged.
+
+The submit host calls the function once with one successful real evaluation's
+entire sample. Keys are direct filenames including `.npz`. Each value is a
+dictionary of writable NumPy arrays and a parsed `metadata` dictionary. Return
+the complete nonempty mapping. You may update it in place or return a new one.
+Keep coordinate arrays, `metadata["shape"]` and each declared axis size consistent
+when shortening a curve. Import any submit-side helpers at module level. Keep
+module import free of side effects so `check` can validate the entry without
+calling it. Keep the processor separate from the optimization program and its
+declared helpers.
+
+**Local and HTCondor jobs replace `jobs/<job>/rawData/*.npz` and `rawData.zip`
+with the validated output.** Keep a separate copy before enabling processing
+if unprocessed measurements are needed. Fast evaluations use memory and create
+no job folders. A callback exception, invalid output or replacement failure
+produces a diagnosed `rawdata_processing` error for that candidate. The evaluator
+skips cost and excludes its sample from training. A missing or invalid entry
+prevents evaluation from starting.
+
+Each generation uses a snapshot of the processor. The recorder stores the
+processed sample. Cost calculation, history queries, NSGA-III and surrogate
+training use that same evidence without rerunning the callback. Predictions
+go directly to the current cost function. Changing the processor only affects
+future measurements, so decide whether older data still belongs in the study.
+
+### Evaluation and recording
+
 Fast, local, and distributed backends all return `JobResult` to one finalization
-coordinator. It owns and validates rawData once, admits bounded groups to the
+coordinator. It validates the input and any processed output, admits bounded groups to the
 campaign recorder, and waits for committed publication receipts before calculating
 the current objective tuple in population order. A full unpublished budget waits
 for publication instead of dropping the new result, and the population tail forces
@@ -372,7 +413,7 @@ cannot be passed where an explicit deployable state is required.
 
 Keep these three decisions separate:
 
-1. `workflow.py` decides what evidence is saved. Save a complete compatible
+1. The task kernel and optional processor determine the evidence to save. Save a complete compatible
    far-field grid only when the full grid belongs to the intended prediction
    contract; exclude objective-irrelevant numeric fields or regions at this
    boundary rather than expecting a later attention mask.
@@ -398,12 +439,18 @@ in `submit/calc_cost.py`. Reusable axis reduction, definition dispatch, worst-cu
 aggregation, constraint handling, error fallback, and objective counting belong to
 `yadof.job_template` and must be called rather than copied into the task module.
 
-Real evaluation and the surrogate follow the same path:
+Real evaluation and surrogate prediction share the current cost function.
 
 ```text
 normalized candidate
   -> assigned task parameters
-  -> workflow rawData
+  -> evaluation rawData
+  -> optional submit/rawdata_processor.py
+  -> recorded rawData
+  -> current calc_cost
+  -> objective tuple
+
+surrogate prediction of recorded fields
   -> current calc_cost
   -> objective tuple
 ```

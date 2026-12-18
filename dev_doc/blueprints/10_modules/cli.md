@@ -28,7 +28,10 @@ configuration, progress scoping, summaries, and recent failure presentation;
 
 Workspace-mutating commands require explicit targets. `init` never overwrites;
 `check` never executes and requires an explicit valid `evaluation.py` contract when
-fast is selected. `smoke-test` runs exactly one midpoint real task without
+fast is selected. An enabled rawData processor must be importable and accept
+one argument. Check validates it without invoking the callback. Smoke assessment
+compares optional starter files when present and permits their absence in older
+workspaces. `smoke-test` runs exactly one midpoint real task without
 timeout and requires explicit intent for an edited non-default task. `run` validates
 task/config, applies CLI overrides without rewriting config, handles optional smoke,
 supports start/resume/generation counts, displays progress, and can stop on an

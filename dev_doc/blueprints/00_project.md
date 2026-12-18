@@ -24,7 +24,9 @@ path.
 
 ## Main contract
 
-`normalized variables -> rawData -> current cost`. Evaluations and surrogates emit
+`normalized variables -> rawData -> current cost`. For real evaluations,
+the optional submit-side rawData processor determines the saved sample before
+publication. Predictions and historical reads bypass this step. Evaluations and surrogates emit
 rawData; costs and normalized history are derived from stored evidence and current
 task definitions. New task objectives independently map fixed physical thresholds
 to dimensionless `[0, 1]` minimization costs; they never use observed-history bounds.

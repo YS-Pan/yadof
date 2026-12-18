@@ -39,8 +39,11 @@ def assess_smoke_task(
     expected = {
         Path(*file.destination.parts): file.content
         for file in template.files
-        if file.destination.is_relative_to(PurePosixPath("job_template"))
-        or file.destination.is_relative_to(PurePosixPath("submit"))
+        if (
+            file.destination.is_relative_to(PurePosixPath("job_template"))
+            or file.destination.is_relative_to(PurePosixPath("submit"))
+        )
+        and (not file.optional or (context.root / file.destination).is_file())
     }
     actual: dict[Path, bytes] = {}
     for label, root in (

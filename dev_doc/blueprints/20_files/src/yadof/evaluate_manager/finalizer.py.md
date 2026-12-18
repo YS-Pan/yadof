@@ -10,7 +10,10 @@
 - Normalize every backend outcome into an ordered `JobResult` with campaign and
   generation-snapshot provenance. Finalized payload-free metadata includes the
   durable candidate/evidence identity and committed receipt/group state.
-- Validate and own file-backed or memory-backed rawData exactly once, admit it into
+- Validate and own file-backed or memory-backed rawData. For enabled real
+  results dispatch once to the independent processor before admission. Record
+  the processor source digest. Treat callback, output validation and replacement
+  failures as candidate errors with no completed evidence. Admit the sample into
   a count/byte-targeted group, and retain only payload-free result state outside the
   recorder's ownership budget.
 - Wait for pending/committed/failed publication receipts, then use one frozen cost

@@ -32,6 +32,10 @@ Windows characters and trailing dots/spaces. The generic starter and default
 both use `("*.py",)`. An empty sequence disables extras. Like other distributed
 settings it reloads at the next generation.
 
+`RAWDATA_PROCESSOR` is a generation-scoped strict boolean, default false.
+Only an enabled workspace requires `submit/rawdata_processor.py`. The file
+belongs to the submit side even when disabled, so reject it in job templates.
+
 Search operators, GPSAF phase counts, and surrogate model/backend parameters are
 not core config. Their only workspace source is explicit keyword-only component
 factories in `submit/optimization.py`. Removed component names fail as unknown

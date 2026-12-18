@@ -51,16 +51,14 @@ def own_rawdata_source(source: RawDataSource) -> tuple[NamedRawDataItem, ...]:
     return tuple(output)
 
 
-def encode_npz(item: NamedRawDataItem) -> bytes:
-    """Encode one validated owned item without pickle."""
-
-    validated = validate_rawdata_item(item.payload)
+def npz_arrays(item: NamedRawDataItem) -> dict[str, np.ndarray]:
+    """Represent a validated item as pickle-free arrays, including JSON metadata."""
     arrays: dict[str, np.ndarray] = {}
-    for key, value in validated.items():
+    for key, value in item.payload.items():
         if key == "metadata":
             arrays[key] = np.asarray(
                 json.dumps(
-                    metadata_from_item(validated),
+                    metadata_from_item(item.payload),
                     ensure_ascii=True,
                     sort_keys=True,
                     separators=(",", ":"),
@@ -73,6 +71,14 @@ def encode_npz(item: NamedRawDataItem) -> bytes:
                 f"rawData {item.filename!r} field {key!r} would require pickle"
             )
         arrays[str(key)] = array
+    return arrays
+
+
+def encode_npz(item: NamedRawDataItem) -> bytes:
+    """Encode one validated owned item without pickle."""
+
+    validate_rawdata_item(item.payload)
+    arrays = npz_arrays(item)
     buffer = BytesIO()
     np.savez_compressed(buffer, **arrays)
     return buffer.getvalue()
@@ -171,6 +177,7 @@ __all__ = [
     "RawDataSource",
     "decode_npz",
     "encode_npz",
+    "npz_arrays",
     "own_rawdata_source",
     "reservation_bytes",
     "source_items",
