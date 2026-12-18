@@ -339,22 +339,77 @@ def test_broken_latest_member_disables_surrogate_instead_of_using_older_fit(tmp_
 
 def test_bootstrap_and_loss_weight_are_per_design_not_per_point():
     import torch
-    from yadof.surrogate.conditional_inr.modeling import INRTrainConfig, _native_batch_loss
+    from yadof.surrogate.conditional_inr.modeling import (
+        INRTrainConfig, _native_batch_loss, build_inr_model,
+    )
     from yadof.surrogate.conditional_inr.grids import QueryRow
-
-    class Zeros:
-        def encode_x(self, x):
-            return x
-
-        def decode(self, latent, coords, fields):
-            return torch.zeros(fields.shape)
 
     def row(n, value):
         return QueryRow(np.zeros((n, 3), np.float32), np.zeros(n, np.int64),
                         np.full(n, value, np.float32))
+
+    cfg = INRTrainConfig(loss_beta=1.0, train_query_chunk=4, train_query_sample_count=200,
+                         hidden_dim=8, hidden_layers=1)
+    model = build_inr_model(1, 1, cfg)
+    torch.nn.init.zeros_(model.decoder.net[-1].weight)
     loss = _native_batch_loss(
-        Zeros(), torch.zeros(2, 1), [row(1, 0), row(100, 2)],
-        cfg=INRTrainConfig(loss_beta=1.0, train_query_chunk=4, train_query_sample_count=200),
-        seed=1, step=0,
+        model, torch.zeros(2, 1), [row(1, 0), row(100, 2)], cfg=cfg, seed=1, step=0,
     )
     assert loss.item() == pytest.approx(0.75)
+
+
+@pytest.mark.parametrize("budget,chunk", [(30, 12), (30, 2), (6, 3), (2, 1)])
+def test_packed_native_batches_match_per_design_predictions_and_gradients(budget, chunk):
+    import torch
+    from yadof.surrogate.conditional_inr.grids import QueryRow
+    from yadof.surrogate.conditional_inr.modeling import (
+        INRTrainConfig, _field_balanced_query_indices, _field_macro_smooth_l1,
+        _native_batch_loss, build_inr_model,
+    )
+
+    cfg = INRTrainConfig(batch_size=16, train_query_chunk=chunk, train_query_sample_count=budget,
+                         hidden_dim=11, hidden_layers=2, x_latent_dim=7,
+                         coord_fourier_features=3, field_emb_dim=4)
+    rng = np.random.default_rng(123)
+
+    def row(counts):
+        n = sum(counts)
+        return QueryRow(rng.normal(size=(n, 3)).astype(np.float32),
+                        np.repeat(np.arange(3, dtype=np.int64), counts),
+                        rng.normal(size=n).astype(np.float32))
+
+    short, long = row([1, 2, 1]), row([4, 1, 7])
+    rows = [long, short, long]  # A partial batch including a repeated bootstrap draw.
+    x = torch.tensor([[0.4, 0.3], [0.6, 0.8], [0.4, 0.3]], requires_grad=True)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(183)
+        model = build_inr_model(2, 3, cfg)
+        torch.nn.init.normal_(model.decoder.net[-1].weight, std=0.3)
+
+    losses = []
+    for i, sample in enumerate(rows):
+        indices = _field_balanced_query_indices(
+            field_ids=sample.field_ids, sample_count=budget, seed=73, step_index=5,
+        )
+        selected = slice(None) if indices is None else indices
+        coords = torch.from_numpy(sample.coordinates[selected])
+        fields = torch.from_numpy(sample.field_ids[selected])
+        pred = model(x[i:i + 1], coords[None], fields[None])
+        losses.append(_field_macro_smooth_l1(
+            pred, torch.from_numpy(sample.targets[selected])[None],
+            beta=cfg.loss_beta, field_ids=fields,
+        ))
+    expected = torch.stack(losses).mean()
+    calls = []
+    hook = model.coord_embed.register_forward_pre_hook(
+        lambda module, args: calls.append(len(args[0]))
+    )
+    actual = _native_batch_loss(model, x, rows, cfg=cfg, seed=73, step=5)
+    hook.remove()
+    points = sum(min(budget, len(sample.targets)) for sample in rows)
+    capacity = len(rows) * chunk
+    assert calls == [min(capacity, points - i) for i in range(0, points, capacity)]
+    torch.testing.assert_close(actual, expected)
+    inputs = (x, *model.parameters())
+    for got, want in zip(torch.autograd.grad(actual, inputs), torch.autograd.grad(expected, inputs)):
+        torch.testing.assert_close(got, want, atol=2e-7, rtol=1e-5)

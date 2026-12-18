@@ -100,7 +100,9 @@ for separately authorized real adapter smoke or performance work.
   surrogate rawData-first training, checkpoint compatibility, intervals, and
   workspace-keyed scheduling;
 - independent axis lengths and physical coordinates, implicit axes, unchanged
-  dense grids, field/design weights, real CPU training, lagged checkpoint
+  dense grids, field/design weights, packed decoder batch capacity and
+  loss/input/parameter gradient agreement with per-design decoding under full
+  and sampled budgets, real CPU training, lagged checkpoint
   recovery, measured-coordinate viewer errors and damaged member recovery,
   optional annotation isolation, stable layout across growing histories,
   concurrent evaluation and training with a synchronization barrier, accumulated

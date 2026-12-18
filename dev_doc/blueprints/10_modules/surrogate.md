@@ -261,6 +261,10 @@ active fields, and sampled without replacement inside each field. Each field own
 one seeded coordinate ordering; successive steps continue from the previous cursor
 so all available coordinates are covered before that ordering repeats. Pointwise
 Smooth L1 is averaged within each field and then macro-averaged equally across fields.
+For unequal grids, pack the sampled points with a group index per observed
+design/field pair. Reuse their first-layer offsets across points and size decoder
+calls by the actual batch size times the query chunk. Each design's loss carries
+equal weight across the complete minibatch, including fields split across calls.
 Task-owned weights and synthetic target paths do not exist. Public prediction
 reconstructs the full compatible field.
 When the configured finite training schedule is too short to give every active field

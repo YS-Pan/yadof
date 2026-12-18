@@ -164,10 +164,15 @@ design support because ensemble spread is diagnostic and does not steer GPSAF.
 `conditional_inr(bootstrap_members=True)` remains an explicit opt-in for seeded
 bootstrap rows drawn only from that same evidence. It does not synthesize mixup targets
 and does not accept task-owned rawData importance or relative-loss settings.
-The `conditional_inr(train_query_sample_count=...)` argument bounds queries per
-step; when a field is
-larger than that budget, sampling is seeded, without replacement, and balanced across
-modeled fields. Every active field has equal macro loss importance regardless of its
+The `conditional_inr(train_query_sample_count=...)` argument limits the number of
+queries per design in a training step. Above that budget, sampling is seeded,
+without replacement, and balanced across modeled fields.
+The decoder processes up to `train_query_chunk` times the actual batch size
+in one call. With 16 designs and the default chunk size of 4096, up to 65,536
+observed points fit in one call, even when the curves have different lengths.
+Lower `train_query_chunk` to reduce temporary decoder memory. Splitting a batch
+across calls preserves the selected points and their loss weights.
+Every active field has equal macro loss importance regardless of its
 number of scalar positions. If the configured epoch/batch schedule would end before a
 budget-smaller-than-field-count rotation gives every field the same number of
 appearances, yadof extends that member's effective epoch count just enough to complete

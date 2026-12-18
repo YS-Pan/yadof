@@ -10,14 +10,16 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.9** ·
+**Source version 0.9.10** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
 [Examples](examples/README.md) ·
 [Benchmark results](#compare-optimization-programs)
 
-Version 0.9.9 keeps the Conditional INR field layout signature stable as samples
+Version 0.9.10 speeds up Conditional INR training on unequal-length curves.
+The decoder groups observed points across the batch and reuses the computations
+shared by a design and field. The field layout signature stays stable as samples
 arrive on different grids. Programs that prefit on schema changes can overlap
 training with evaluation and retain the error history needed for [GPSAF beta
 selection](user_doc/gpsaf.md). The [configuration guide](user_doc/config_and_run.md#surrogate-training-data-checks)
@@ -58,7 +60,7 @@ outputs pass through the current task's cost function.
 ## Try the starter task
 
 Download the wheel, source distribution or Windows x64 MSI from the
-[0.9.9 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.9).
+[0.9.10 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.10).
 The MSI installs the GUI, CLI and private Python dependencies. Provision HTCondor,
 frp and solver packages separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
@@ -68,7 +70,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.9-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.9.10-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 

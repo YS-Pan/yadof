@@ -75,7 +75,13 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = '''## 修复 Conditional INR 跨代训练与 GPSAF 筛选
+    notes = '''## 加快不等长曲线的 Conditional INR 训练
+
+解码器按实际批大小分块，并复用每个设计和字段的首层计算。以 16 个样本、约 5 万个观测点、默认分块参数为例，原先每批分约 13 次解码，现在一次即可完成。无需更改配置。
+
+训练仍使用各条曲线的实测坐标，保留原有的分字段抽样、设计等权和字段等权规则。训练轮数、模型规模和检查点格式保持不变。浮点运算顺序的变化可能带来微小数值差异。
+
+## 修复跨代训练与 GPSAF 筛选
 
 此前，追加不等长曲线会改变训练集的结构签名。按签名变化预训练的工作区会在每代仿真前等待训练，并反复清空预测误差。此时 α 仍能选样，β 和 HV 增益筛选却一直等待预热完成。
 

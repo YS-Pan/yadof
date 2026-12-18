@@ -116,6 +116,43 @@ class ConditionalRawDataINR(nn.Module):
         values = self.decoder(hidden.reshape(batch_size * n_queries, -1)).reshape(batch_size, n_queries)
         return values
 
+    def decode_packed(
+        self,
+        z: torch.Tensor,
+        coords: torch.Tensor,
+        design_ids: torch.Tensor,
+        field_ids: torch.Tensor,
+        point_groups: torch.Tensor,
+        query_chunk: int,
+    ) -> torch.Tensor:
+        """Decode real points using one shared offset per observed (design, field)."""
+        # Split the existing first affine layer at the same boundaries as decode().
+        # Only the coordinate contribution varies within a design/field group.
+        first, *remaining = self.decoder.net
+        latent_end = z.shape[1]
+        field_start = first.in_features - self.field_emb.embedding_dim
+        design = F.linear(z, first.weight[:, :latent_end], first.bias)
+        offsets = torch.addmm(
+            design.index_select(0, design_ids),
+            self.field_emb(field_ids),
+            first.weight[:, field_start:].T,
+        )
+        coord_weight = first.weight[:, latent_end:field_start]
+        # Match the shared-grid decoder's capacity, including a short final batch.
+        capacity = z.shape[0] * query_chunk
+        chunks = []
+        for start in range(0, len(coords), capacity):
+            part = slice(start, start + capacity)
+            hidden = torch.addmm(
+                offsets.index_select(0, point_groups[part]),
+                self.coord_embed(coords[part]),
+                coord_weight.T,
+            )
+            for layer in remaining:
+                hidden = layer(hidden)
+            chunks.append(hidden.reshape(-1))
+        return chunks[0] if len(chunks) == 1 else torch.cat(chunks)
+
     def forward(self, x: torch.Tensor, coords: torch.Tensor, field_ids: torch.Tensor) -> torch.Tensor:
         return self.decode(self.encode_x(x), coords, field_ids)
 
@@ -389,36 +426,39 @@ def _slice_targets(
 
 def _native_batch_loss(model, x_batch, rows, *, cfg, seed, step):
     """Pack observed queries only, giving equal weight to designs, then fields."""
-    coords, fields, targets, owners, weights = [], [], [], [], []
+    coords, targets, weights = [], [], []
+    owners, fields, point_groups = [], [], []
+    group_count = 0
     for index, row in enumerate(rows):
         take = _field_balanced_query_indices(
             field_ids=row.field_ids, sample_count=cfg.train_query_sample_count,
             seed=seed, step_index=step,
         )
         selected = slice(None) if take is None else take
-        ids = row.field_ids[selected]
-        counts = np.bincount(ids)
-        weights.append(1.0 / (len(rows) * np.count_nonzero(counts) * counts[ids]))
-        owners.append(np.full(ids.size, index, dtype=np.int64))
-        fields.append(ids)
+        active, groups, counts = np.unique(
+            row.field_ids[selected], return_inverse=True, return_counts=True,
+        )
+        # Normalize over the whole selected row even when a field spans chunks.
+        per_field = (1.0 / (len(rows) * active.size * counts)).astype(np.float32)
+        weights.append(per_field[groups])
+        point_groups.append(group_count + groups)
+        group_count += active.size
+        owners.append(np.full(active.size, index, dtype=np.int64))
+        fields.append(active)
         targets.append(row.targets[selected])
         coords.append(row.coordinates[selected])
 
     def packed(parts):
         return torch.from_numpy(np.concatenate(parts)).to(x_batch.device)
 
-    latent = model.encode_x(x_batch)
-    owner, field, coord = packed(owners), packed(fields), packed(coords)
-    chunks = []
-    for start in range(0, len(owner), cfg.train_query_chunk):
-        part = slice(start, start + cfg.train_query_chunk)
-        chunks.append(model.decode(
-            latent.index_select(0, owner[part]), coord[part, None, :], field[part, None]
-        ).reshape(-1))
-    pointwise = F.smooth_l1_loss(
-        torch.cat(chunks), packed(targets), beta=float(cfg.loss_beta), reduction="none",
+    pred = model.decode_packed(
+        model.encode_x(x_batch), packed(coords), packed(owners), packed(fields),
+        packed(point_groups), cfg.train_query_chunk,
     )
-    return torch.sum(pointwise * packed(weights).to(pointwise.dtype))
+    pointwise = F.smooth_l1_loss(
+        pred, packed(targets), beta=float(cfg.loss_beta), reduction="none",
+    )
+    return torch.sum(pointwise * packed(weights))
 
 
 def _query_count(targets):
