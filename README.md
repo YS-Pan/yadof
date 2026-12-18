@@ -10,17 +10,18 @@ that you compose in ordinary Python.
 Use it for problems such as antenna design, circuit tuning, and multibody
 dynamics, where each simulation matters and the design objectives may evolve.
 
-**Source version 0.9.7** ·
+**Source version 0.9.9** ·
 Python **3.10+** ·
 [Quick start](#try-the-starter-task) ·
 [User guide](user_doc/README.md) ·
 [Examples](examples/README.md) ·
 [Benchmark results](#compare-optimization-programs)
 
-Version 0.9.7 registers workspace alpha/beta inputs for programs that switch between
-real search and surrogate assistance. See the [configuration guide](user_doc/config_and_run.md).
-It also includes 0.9.6's support for each sample's original coordinates and its
-[fallback to real search after model failures](user_doc/config_and_run.md#surrogate-training-data-checks).
+Version 0.9.9 keeps the Conditional INR field layout signature stable as samples
+arrive on different grids. Programs that prefit on schema changes can overlap
+training with evaluation and retain the error history needed for [GPSAF beta
+selection](user_doc/gpsaf.md). The [configuration guide](user_doc/config_and_run.md#surrogate-training-data-checks)
+explains how to declare per-sample metadata from data cleaning.
 Upgrades from before 0.6 still require the [fast-workspace migration guide](user_doc/migration_0_6.md).
 
 ## Why yadof?
@@ -56,10 +57,10 @@ outputs pass through the current task's cost function.
 
 ## Try the starter task
 
-Version 0.9.7 is available as a wheel and source distribution; it has no MSI.
-On Windows x64, the latest MSI is in the [0.9.6 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.6).
-It installs the GUI, CLI and private Python dependencies; HTCondor, frp and solver
-packages are provisioned separately. See the [installer guide](admin_tool/windows_installer/README.md).
+Download the wheel, source distribution or Windows x64 MSI from the
+[0.9.9 release](https://github.com/YS-Pan/yadof/releases/tag/v0.9.9).
+The MSI installs the GUI, CLI and private Python dependencies. Provision HTCondor,
+frp and solver packages separately. See the [installer guide](admin_tool/windows_installer/README.md).
 
 For a wheel installation, use a Python 3.10+ environment. From this source
 checkout, build and install the current wheel:
@@ -67,7 +68,7 @@ checkout, build and install the current wheel:
 ```powershell
 python -m pip install build
 python -m build --wheel
-python -m pip install "./dist/yadof-0.9.7-py3-none-any.whl[surrogate,plot]"
+python -m pip install "./dist/yadof-0.9.9-py3-none-any.whl[surrogate,plot]"
 python -m yadof version
 ```
 

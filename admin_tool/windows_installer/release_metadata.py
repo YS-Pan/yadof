@@ -75,15 +75,17 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(dist.iterdir()) if path.is_file() and path.name != "SHA256SUMS.txt")
     (dist / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
-    notes = f'''## 工作区 alpha/beta 配置
+    notes = '''## 修复 Conditional INR 跨代训练与 GPSAF 筛选
 
-正式注册 `OPTIMIZE_SURROGATE_ALPHA` 和 `OPTIMIZE_SURROGATE_BETA`，默认分别为 `1` 和 `0`。alpha 必须为正整数，beta 必须为非负整数；支持配置覆盖、来源追踪和代际重新加载。
+此前，追加不等长曲线会改变训练集的结构签名。按签名变化预训练的工作区会在每代仿真前等待训练，并反复清空预测误差。此时 α 仍能选样，β 和 HV 增益筛选却一直等待预热完成。
 
-消费这些参数的 `submit/optimization.py` 可将 `(1, 0)` 映射为纯 NSGA，并在构造模型、预训练和预测前跳过全部代理环节。`alpha > 1` 或 `beta > 0` 时，程序将参数传给 `gpsaf_settings` 并执行代理流程。注册参数不会隐式覆盖已有程序的显式组件设置。
+- 兼容样本增加时，`training.schema_signature` 保持稳定。模型可以使用上一代检查点选样，并在本代评估期间训练。每条观测的坐标和数值仍参与训练内容校验。
+- 清洗程序可以通过 `conditional_inr(sample_metadata_keys=("endpoint", "tail_filter"))` 声明随样本变化的元数据。真实数据保留这些标记，预测模板会去掉它们。字段、单位和轴定义仍需一致。
+- 新增 `surrogate_training_schema_signature` 诊断，便于区分字段变化和训练数据增长。
 
-## 保留 0.9.6 的不等长数据支持
+## 已有工作区
 
-Conditional INR 继续使用每个样本独立的采样点数和坐标训练，无需补点或先插值到统一网格。数据检查或模型操作发生异常时，标准流程保留真实评估、预算和历史记录，并回退到常规搜索。
+升级保留工作区的优化程序。自定义程序应使用 `training.schema_signature` 判断字段兼容性，并在同一次运行中保留 `GPSAFErrorState`。启用 β 和 HV 筛选后，首次代理评估仍需积累真实预测误差。后续可通过 `beta_error_ready=true`、`beta_candidate_count` 大于零和 `beta_selection=history-hypervolume-greedy` 核实筛选是否执行。
 
 '''
     if args.python_only:
