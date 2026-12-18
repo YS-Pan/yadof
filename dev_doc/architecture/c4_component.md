@@ -90,6 +90,10 @@
   and hierarchical-CAE implement one runtime-checkable deterministic component
   boundary and consume caller-owned training data for freshness, prediction, and
   scheduling.
+  Conditional INR separates field compatibility from ordered grid and fit
+  identity. Declared observation annotations remain in real evidence and fit
+  digests. Prediction templates omit them. Appending compatible observations
+  preserves the program's staggered training schedule and GPSAF error history.
   The independent amplitude/shape GP owns per-field minimum/span/shape transforms,
   a bounded cost-elite/coverage GP subset, and numeric-only checkpoints under
   `amplitude-gp`. Training priority identity includes the cost interpretation;

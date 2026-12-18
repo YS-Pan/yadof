@@ -53,12 +53,23 @@ def physical_axes(payload: Mapping[str, object]) -> tuple[np.ndarray, ...]:
     return tuple(axes)
 
 
-def _layout(filename, payload):
-    """Exclude only sampling extents and coordinates from the exact descriptor."""
+def prediction_payload(payload, sample_metadata_keys):
+    """Never project a real observation's annotations onto a prediction."""
+    if not sample_metadata_keys:
+        return payload
+    metadata = parse_metadata(payload["metadata"])
+    for key in sample_metadata_keys:
+        metadata.pop(key, None)
+    return {**payload, "metadata": metadata}
+
+
+def _layout(filename, payload, sample_metadata_keys):
+    """Split the invariant descriptor from explicitly declared annotations."""
     key = resolve_main_array_key(payload)
     descriptor = _field_descriptor(filename, key, payload)
     static = descriptor["template_values"]
     metadata = static["metadata"]["metadata"]
+    annotations = {key: metadata.pop(key) for key in sample_metadata_keys if key in metadata}
     rank = len(descriptor["main"]["shape"])
     metadata["shape"] = descriptor["main"]["shape"] = [None] * rank
     for dim in range(rank):
@@ -67,10 +78,23 @@ def _layout(filename, payload):
             static[coord_key] = {"axis_dtype": np.asarray(payload[coord_key]).dtype.str}
         if "axes" in metadata:
             metadata["axes"][dim]["size"] = None
-    return descriptor
+    return descriptor, annotations
 
 
-def variable_grid_signature(samples, filenames) -> str:
+def grid_layout_signature(sample, sample_metadata_keys) -> str:
+    """Compatibility of fields across batches, including the first unequal grid."""
+    layout = [
+        _layout(item.filename, item.payload, sample_metadata_keys)[0]
+        for item in sample.items
+    ]
+    digest = hashlib.sha256(b"conditional-inr/field-layout/v1")
+    digest.update(
+        json.dumps([sample_metadata_keys, layout], sort_keys=True, allow_nan=False).encode()
+    )
+    return digest.hexdigest()
+
+
+def variable_grid_signature(samples, filenames, *, sample_metadata_keys=()) -> str:
     """Validate every invariant and bind the ordered physical grids to the digest."""
     digest = hashlib.sha256(b"conditional-inr/native-grids/v1")
     first = None
@@ -80,7 +104,11 @@ def variable_grid_signature(samples, filenames) -> str:
             axes = physical_axes(payload)
             if any(axis.size == 0 for axis in axes):
                 raise RawDataTemplateError("sampling axes must be nonempty")
-            layout.append(_layout(filename, payload))
+            descriptor, annotations = _layout(filename, payload, sample_metadata_keys)
+            layout.append(descriptor)
+            if sample_metadata_keys:
+                digest.update(json.dumps(annotations, sort_keys=True, allow_nan=False).encode())
+                digest.update(b"\0")
             for axis in axes:
                 digest.update(axis.size.to_bytes(8, "little"))
                 digest.update(np.ascontiguousarray(axis, dtype="<f8"))

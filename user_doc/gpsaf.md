@@ -86,6 +86,16 @@ zero. An independently measured initial estimate can instead be passed to
 `GPSAFErrorState(initial_error=...)`. On resume, a new state re-estimates the error;
 predictions are never reconstructed from training-set fit residuals.
 
+For a growing Conditional INR history, compare
+`surrogate_training_schema_signature` across nonempty generations. With compatible
+fields it stays fixed while `surrogate_training_content_digest` changes. With
+one generation of lag allowed, start real evaluation, then start the next fit
+on prior evidence and join both before commit. Retain the same error state.
+After the first finite predicted and evaluated batch, enabled beta should report
+`beta_error_ready=true` and a positive `beta_candidate_count` when the assisted
+quota is nonzero. `beta_selection=history-hypervolume-greedy` identifies the HV
+path. A zero `coverage_gain` can still occur when predictions add no coverage.
+
 Other retained adaptations:
 
 - yadof tasks enforce parameter constraints and derive objective penalties in the

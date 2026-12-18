@@ -103,3 +103,5 @@
 Only the Conditional INR training materializer opts into variable sampling grids.
 Its posterior wrapper delegates materialization with the same contract. Other
 components retain their exact-template defaults.
+Both INR factories pass explicit `sample_metadata_keys` through immutable
+settings to the materializer and the fitting and recovery paths.

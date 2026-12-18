@@ -87,6 +87,7 @@ class SurrogateTrainingData:
     record_metadata: tuple[Mapping[str, object], ...] = ()
     transform_id: str | None = None
     allow_variable_grids: bool = field(default=False, kw_only=True)
+    sample_metadata_keys: tuple[str, ...] = field(default=(), kw_only=True)
     schema_signature: str = field(init=False)
     content_digest: str = field(init=False)
     provenance_digest: str = field(init=False)
@@ -171,15 +172,20 @@ class SurrogateTrainingData:
         if transform_id == "":
             raise ValueError("transform_id must be non-empty when provided")
 
+        from .conditional_inr.settings import validate_sample_metadata_keys
+
+        keys = validate_sample_metadata_keys(self.sample_metadata_keys)
+        if keys and not self.allow_variable_grids:
+            raise ValueError("sample_metadata_keys requires allow_variable_grids=True")
         if not samples:
-            schema_signature = _hash_json(
+            data_signature = _hash_json(
                 {"contract": "yadof.empty-surrogate-training-schema", "version": 1}
             )
         else:
             template = RawDataSchemaTemplate.from_items(samples[0])
             try:
                 samples = tuple(template.validate_sample(sample) for sample in samples)
-                schema_signature = template.signature
+                data_signature = template.signature
             except RawDataTemplateError:
                 if not self.allow_variable_grids or any(
                     sample.field_selectors != template.field_selectors for sample in samples
@@ -187,9 +193,10 @@ class SurrogateTrainingData:
                     raise
                 from .conditional_inr.grids import variable_grid_signature
 
-                schema_signature = variable_grid_signature(
+                data_signature = variable_grid_signature(
                     (sample.cost_items() for sample in samples),
                     tuple(item.filename for item in samples[0].items),
+                    sample_metadata_keys=keys,
                 )
             else:
                 if self.allow_variable_grids:
@@ -199,13 +206,21 @@ class SurrogateTrainingData:
                         physical_axes(item.payload)
             _validate_numeric_targets(samples)
 
+        # Apply one compatibility rule before and after grids diverge. Keep
+        # every observation's coordinates in the digest used for fitting.
+        schema_signature = data_signature
+        if samples and self.allow_variable_grids:
+            from .conditional_inr.grids import grid_layout_signature
+
+            schema_signature = grid_layout_signature(samples[0], keys)
+
         content_digest = _training_content_digest(
             names,
             variables,
             samples,
             statuses,
             mask,
-            schema_signature,
+            data_signature,
         )
         provenance_digest = _training_provenance_digest(
             row_ids,
@@ -226,6 +241,7 @@ class SurrogateTrainingData:
         object.__setattr__(self, "lineage", lineage)
         object.__setattr__(self, "record_metadata", metadata_rows)
         object.__setattr__(self, "transform_id", transform_id)
+        object.__setattr__(self, "sample_metadata_keys", keys)
         object.__setattr__(self, "schema_signature", schema_signature)
         object.__setattr__(self, "content_digest", content_digest)
         object.__setattr__(self, "provenance_digest", provenance_digest)
@@ -246,10 +262,11 @@ def materialize_training_data(
     row_ids: Sequence[str] | None = None,
     transform_id: str | None = None,
     allow_variable_grids: bool = False,
+    sample_metadata_keys: tuple[str, ...] = (),
 ) -> SurrogateTrainingData:
     """Materialize successful rows with a run-local boundary for model failures."""
 
-    args = dataset, cost_table, row_ids, transform_id, allow_variable_grids
+    args = dataset, cost_table, row_ids, transform_id, allow_variable_grids, sample_metadata_keys
     if not isinstance(dataset, ProgramEvidenceDataset):
         return _materialize_training_data(*args)
 
@@ -270,6 +287,7 @@ def _materialize_training_data(
     row_ids: Sequence[str] | None,
     transform_id: str | None,
     allow_variable_grids: bool,
+    sample_metadata_keys: tuple[str, ...],
 ) -> SurrogateTrainingData:
     evidence_lookup = {row.row_id: row for row in dataset.rows}
     cost_lookup = {row.row_id: row for row in cost_table.rows}
@@ -327,6 +345,7 @@ def _materialize_training_data(
         record_metadata=tuple(metadata_rows),
         transform_id=transform_id,
         allow_variable_grids=allow_variable_grids,
+        sample_metadata_keys=sample_metadata_keys,
     )
 
 
@@ -802,10 +821,10 @@ def _training_content_digest(
     samples: Sequence[StructuredRawDataSample],
     statuses: Sequence[str],
     mask: Sequence[bool],
-    schema_signature: str,
+    data_signature: str,
 ) -> str:
     digest = hashlib.sha256(_CONTENT_DOMAIN)
-    _update_json(digest, {"parameter_names": list(parameter_names), "schema": schema_signature})
+    _update_json(digest, {"parameter_names": list(parameter_names), "schema": data_signature})
     matrix = np.asarray(variables, dtype="<f8")
     if matrix.size == 0:
         matrix = np.zeros((len(variables), len(parameter_names)), dtype="<f8")

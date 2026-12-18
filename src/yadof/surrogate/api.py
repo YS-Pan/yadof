@@ -419,6 +419,7 @@ class ConditionalINRComponent:
             row_ids=row_ids,
             transform_id=transform_id,
             allow_variable_grids=True,
+            sample_metadata_keys=self.settings.sample_metadata_keys,
         )
 
     def ensure_fresh_enough(self, context, training_data):
@@ -1040,6 +1041,7 @@ def pca_svd(
 
 def conditional_inr(
     *,
+    sample_metadata_keys: tuple[str, ...] = DEFAULT_CONDITIONAL_INR_SETTINGS.sample_metadata_keys,
     constant_atol: float = DEFAULT_CONDITIONAL_INR_SETTINGS.constant_atol,
     target_scale_floor: float = DEFAULT_CONDITIONAL_INR_SETTINGS.target_scale_floor,
     device: str = DEFAULT_CONDITIONAL_INR_SETTINGS.device,
@@ -1065,6 +1067,7 @@ def conditional_inr(
     return ConditionalINRComponent(
         create_conditional_inr_settings(
             "conditional_inr",
+            sample_metadata_keys=sample_metadata_keys,
             constant_atol=constant_atol,
             target_scale_floor=target_scale_floor,
             device=device,
@@ -1092,6 +1095,7 @@ def conditional_inr(
 
 def conditional_inr_posterior(
     *,
+    sample_metadata_keys: tuple[str, ...] = DEFAULT_CONDITIONAL_INR_SETTINGS.sample_metadata_keys,
     constant_atol: float = DEFAULT_CONDITIONAL_INR_SETTINGS.constant_atol,
     target_scale_floor: float = DEFAULT_CONDITIONAL_INR_SETTINGS.target_scale_floor,
     device: str = DEFAULT_CONDITIONAL_INR_SETTINGS.device,
@@ -1116,6 +1120,7 @@ def conditional_inr_posterior(
 ) -> ConditionalINRPosteriorAdapter:
     return ConditionalINRPosteriorAdapter(
         conditional_inr(
+            sample_metadata_keys=sample_metadata_keys,
             constant_atol=constant_atol,
             target_scale_floor=target_scale_floor,
             device=device,

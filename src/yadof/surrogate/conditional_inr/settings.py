@@ -7,6 +7,22 @@ from dataclasses import dataclass
 from ..._component_settings import boolean, integer, real, text
 
 
+def validate_sample_metadata_keys(keys) -> tuple[str, ...]:
+    """Only task annotations may vary independently of the field definition."""
+    reserved = {
+        "schema_version", "rawdata_name", "shape", "dtype", "axes", "axis_names",
+        "axis_units", "unit", "units", "value_unit", "data_unit", "values_key", "data_contract",
+    }
+    if not isinstance(keys, (tuple, list)) or any(
+        not isinstance(key, str) or not key or key != key.strip() or key in reserved
+        for key in keys
+    ):
+        raise ValueError("sample_metadata_keys must name non-structural rawData annotations")
+    if len(set(keys)) != len(keys):
+        raise ValueError("sample_metadata_keys must be unique")
+    return tuple(sorted(keys))
+
+
 @dataclass(frozen=True, slots=True)
 class ConditionalINRSettings:
     constant_atol: float
@@ -30,9 +46,10 @@ class ConditionalINRSettings:
     query_batch_eval: int
     bootstrap_members: bool
     bootstrap_fraction: float
+    sample_metadata_keys: tuple[str, ...]
 
     def semantic_parameters(self) -> dict[str, object]:
-        return {
+        parameters: dict[str, object] = {
             "constant_atol": self.constant_atol,
             "target_scale_floor": self.target_scale_floor,
             "device": self.device,
@@ -55,6 +72,9 @@ class ConditionalINRSettings:
             "bootstrap_members": self.bootstrap_members,
             "bootstrap_fraction": self.bootstrap_fraction,
         }
+        if self.sample_metadata_keys:
+            parameters["sample_metadata_keys"] = list(self.sample_metadata_keys)
+        return parameters
 
 
 def create_settings(
@@ -81,6 +101,7 @@ def create_settings(
     query_batch_eval: int,
     bootstrap_members: bool,
     bootstrap_fraction: float,
+    sample_metadata_keys: tuple[str, ...],
 ) -> ConditionalINRSettings:
     positive_ints = {
         "epochs": epochs,
@@ -101,6 +122,7 @@ def create_settings(
         for name, value in positive_ints.items()
     }
     return ConditionalINRSettings(
+        sample_metadata_keys=validate_sample_metadata_keys(sample_metadata_keys),
         constant_atol=real(factory, "constant_atol", constant_atol, minimum=0.0),
         target_scale_floor=real(
             factory, "target_scale_floor", target_scale_floor,
@@ -138,6 +160,7 @@ def create_settings(
 
 DEFAULT_CONDITIONAL_INR_SETTINGS = create_settings(
     "conditional_inr",
+    sample_metadata_keys=(),
     constant_atol=1.0e-12,
     target_scale_floor=1.0e-6,
     device="auto",

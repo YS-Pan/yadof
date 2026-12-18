@@ -14,8 +14,11 @@ import torch
 from yadof.config import load_config
 from yadof.job_template import api as job_template_api
 from yadof.job_template.rawdata_contract import RawDataView, resolve_main_array_key
-from yadof.surrogate.conditional_inr.grids import physical_axes, variable_grid_signature
+from yadof.surrogate.conditional_inr.grids import (
+    physical_axes, prediction_payload, variable_grid_signature,
+)
 from yadof.surrogate.conditional_inr.native import same_grid
+from yadof.surrogate.conditional_inr.settings import validate_sample_metadata_keys
 from yadof.surrogate.conditional_inr.modeling import (
     load_inr_artifacts,
     predict_conditional_inr_members,
@@ -224,7 +227,10 @@ class ConditionalINRCheckpointPredictor:
             for slot in raw_slots
         )
         flat_dim = int(schema_payload["flat_dim"])
-        templates = copy_template(template_sample)
+        sample_keys = validate_sample_metadata_keys(schema_payload.get("sample_metadata_keys", ()))
+        templates = copy_template(
+            tuple(prediction_payload(item, sample_keys) for item in template_sample)
+        )
         expected_items = int(
             schema_payload.get("rawdata_item_count", len(templates))
         )
@@ -260,6 +266,7 @@ class ConditionalINRCheckpointPredictor:
             coord_table=np.ascontiguousarray(coord_table, dtype=np.float32),
             field_ids=np.ascontiguousarray(field_ids, dtype=np.int64),
             grid_signature=str(schema_payload.get("grid_signature", "")),
+            sample_metadata_keys=sample_keys,
         )
         self.scaler = TargetScaler(
             mean=np.ascontiguousarray(target_mean, dtype=np.float32),
@@ -476,7 +483,10 @@ class ConditionalINRCheckpointPredictor:
     def on_recorded_grid(self, normalized, sample, mean, members=()):
         """Decode on the observation grid. Never interpolate or copy true targets."""
         templates = self.schema.templates
-        variable_grid_signature((templates, sample), tuple(map(str, range(len(templates)))))
+        sample_keys = self.schema.sample_metadata_keys
+        variable_grid_signature(
+            (templates, sample), tuple(map(str, range(len(templates)))), sample_metadata_keys=sample_keys,
+        )
         output = [list(mean), *(list(row) for row in members)]
         for index, (template, item) in enumerate(zip(templates, sample)):
             source, targets = physical_axes(template), physical_axes(item)
@@ -492,8 +502,9 @@ class ConditionalINRCheckpointPredictor:
             else:
                 fixed = _interpolate_regular_grid(template[key], source, targets)
                 grids = np.repeat(fixed[None], max(1, len(members)), axis=0)
+            target = prediction_payload(item, sample_keys)
             for row, values in zip(output, (grids.mean(axis=0), *grids)):
-                row[index] = {**item, key: values}
+                row[index] = {**target, key: values}
         return tuple(output[0]), tuple(tuple(row) for row in output[1:])
 
     def predict_audit_rows(

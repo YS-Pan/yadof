@@ -66,3 +66,6 @@ Restore optional physical bounds and grid identities. Check the static layout
 before decoding a different observation grid. Predict modeled targets at the
 requested measurement coordinates and retain the observed counts per item.
 Only fixed template fields can use the template's stored values.
+Read the optional sample metadata keys from the checkpoint schema. Exclude
+those keys from prediction templates and reconstructed measurement-grid
+predictions. Keep the original measured metadata for true costs.

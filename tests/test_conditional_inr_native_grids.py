@@ -1,16 +1,19 @@
 """Unaligned real query positions must remain paired with their own response."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
+import threading
 
 import numpy as np
 import pytest
 
+from yadof.job_template.rawdata_contract import parse_metadata
 from yadof.job_template.rawdata_template import RawDataTemplateError
 from yadof.optimize import run_generations
 from yadof.recorded_data import api as recorded
-from yadof.surrogate import SurrogateTrainingData, conditional_inr, pca_svd
+from yadof.surrogate import SurrogateTrainingData, conditional_inr, conditional_inr_posterior, pca_svd
 from yadof.surrogate.conditional_inr import runtime
 from yadof.surrogate.conditional_inr.types import NativeTargets
 from yadof.workspace.init import init_workspace
@@ -54,8 +57,68 @@ def test_native_training_keeps_actual_coordinates_and_balances_designs():
             sample["values"], atol=1e-6,
         )
     changed = _training(left, _curve([1, 3, 5], [6, 9, 12]), allow_variable_grids=True)
+    assert changed.schema_signature == data.schema_signature
     assert changed.content_digest != data.content_digest
     assert not data.raw_data[1].items[0].payload["axis_0"].flags.writeable
+
+
+def test_grid_history_growth_preserves_layout_but_binds_every_observation():
+    first = _curve([1, 2], [4, 5])
+    shared = _curve([1, 2], [6, 7])
+    longer = _curve([1, 2, 3], [7, 8, 9])
+
+    def history(*curves):
+        return SurrogateTrainingData(
+            ("x",), ((0.2,),) * len(curves),
+            tuple({"response.npz": curve} for curve in curves), allow_variable_grids=True,
+        )
+
+    batches = [
+        history(first, shared), history(first, shared, longer),
+        history(first, shared, longer, shared), history(first, longer, shared, shared),
+    ]
+    assert len({batch.schema_signature for batch in batches}) == 1
+    assert len({batch.content_digest for batch in batches}) == len(batches)
+    changed = history(_curve([1, 2], [4, 5], unit="MHz"))
+    assert changed.schema_signature != batches[0].schema_signature
+
+
+@pytest.mark.parametrize("axis", ([1, 2], [1, 2, 3]))
+def test_sample_annotations_stay_in_evidence_and_out_of_predictions(axis):
+    left = _curve([1, 2], [4, 5])
+    right = _curve(axis, np.arange(len(axis)))
+    left["metadata"]["endpoint"] = {"index": 1}
+    with pytest.raises(RawDataTemplateError):
+        _training(left, right, allow_variable_grids=True)
+    options = dict(allow_variable_grids=True, sample_metadata_keys=("endpoint",))
+    data = _training(left, right, **options)
+    left["metadata"]["endpoint"]["index"] = 0
+    revised = _training(left, right, **options)
+    assert revised.schema_signature == data.schema_signature
+    assert revised.content_digest != data.content_digest
+    samples = tuple(s.cost_items() for s in data.raw_data)
+    schema, _ = runtime._flatten_raw_samples(samples, sample_metadata_keys=data.sample_metadata_keys)
+    assert parse_metadata(samples[0][0]["metadata"])["endpoint"]["index"] == 1
+    prediction, = runtime._raw_samples_from_flat(schema, np.zeros((1, schema.flat_dim)))
+    assert "endpoint" not in parse_metadata(prediction[0]["metadata"])
+    right["metadata"]["axes"][0]["unit"] = "MHz"
+    with pytest.raises(RawDataTemplateError):
+        _training(left, right, **options)
+
+
+def test_only_task_annotations_can_be_declared_as_sample_metadata():
+    keys = ["tail", "endpoint"]
+    component = conditional_inr(sample_metadata_keys=keys)
+    keys.clear()
+    assert component.settings.sample_metadata_keys == ("endpoint", "tail")
+    assert component.semantic_identity(None, None)["controlled_parameters"]["sample_metadata_keys"] == [
+        "endpoint", "tail",
+    ]
+    for invalid in ("tag", ("",), ("tag", "tag"), ("axes",), ("shape",), ("rawdata_name",)):
+        with pytest.raises(ValueError, match="sample_metadata_keys"):
+            conditional_inr_posterior(sample_metadata_keys=invalid)
+    with pytest.raises(ValueError, match="allow_variable_grids"):
+        SurrogateTrainingData(("x",), (), (), sample_metadata_keys=("tag",))
 
 
 def test_equal_counts_different_coordinates_and_strict_other_metadata():
@@ -139,6 +202,87 @@ def create_evaluation_session(context):
         'value = np.asarray(views["response"].data, dtype=float).mean()'
     ), encoding="utf-8")
     return root
+
+
+def test_schema_gated_fit_overlaps_evaluation_and_reaches_beta_hv(tmp_path, monkeypatch):
+    """A program that prefits a new schema must not refit before every selection."""
+    from yadof.evaluate_manager import api as evaluation_api
+    from yadof.tools.yadof_tools.surrogate_viewer.backend import SurrogateWorkspace
+
+    root = native_workspace(tmp_path / "gated")
+    program = root / "submit/optimization.py"
+    source = program.read_text(encoding="utf-8").replace(
+        'conditional_inr(device=', 'conditional_inr(sample_metadata_keys=("endpoint",), device=',
+    ).replace('gpsaf_settings(infill_selection=', 'gpsaf_settings(beta=1, infill_selection=')
+    source = source.replace('"beta": 3,', '"beta": 1, "sample_metadata_keys": ("endpoint",),')
+    source = source.replace('    with context.run_scope()', '''    previous_schema = None
+    with context.run_scope()''').replace(
+        '                training = None', '''                training = None
+                prefitted = False''',
+    ).replace('                        initialize_gpsaf_error(', '''                        if training.sample_count and previous_schema != training.schema_signature:
+                            previous_schema = training.schema_signature
+                            error_state = GPSAFErrorState()
+                            surrogate.start_training(step.context, training)
+                            surrogate.finish_training(step.context)
+                            prefitted = True
+                        initialize_gpsaf_error(''').replace(
+        'enabled=training_enabled,', 'enabled=training_enabled and not prefitted,',
+    )
+    program.write_text(source, encoding="utf-8")
+    evaluator = root / "job_template/evaluation.py"
+    evaluator.write_text(evaluator.read_text(encoding="utf-8").replace(
+        '"shape": [n],', '"shape": [n], **({"endpoint": n - 1} if n % 2 else {}),',
+    ), encoding="utf-8")
+    cost = root / "submit/calc_cost.py"
+    cost.write_text(cost.read_text(encoding="utf-8").replace(
+        '("cost_response",)', '("cost_response", "cost_other")',
+    ).replace('    return (\n        soft_cost(', '''    return (
+        soft_cost(1.0 - float(value.item()), goal=0.0, worst=1.0),
+        soft_cost('''), encoding="utf-8")
+
+    # Neither owner can pass this point alone. No wall-clock speed assumption.
+    barriers = {i: threading.Barrier(2, timeout=20) for i in (2, 3, 4)}
+    evaluate = evaluation_api._execute_evaluation_batch
+    train = runtime.train_with_config
+    fitted = {}
+
+    def concurrent_evaluation(batch, cancel_event):
+        if batch.generation_index in barriers:
+            barriers[batch.generation_index].wait()
+        return evaluate(batch, cancel_event)
+
+    def concurrent_training(config, *, generation_index, **kwargs):
+        if generation_index in barriers:
+            barriers[generation_index].wait()
+        fitted[generation_index] = kwargs["settings"]
+        return train(config, generation_index=generation_index, **kwargs)
+
+    monkeypatch.setattr(evaluation_api, "_execute_evaluation_batch", concurrent_evaluation)
+    monkeypatch.setattr(runtime, "train_with_config", concurrent_training)
+    results = run_generations(root, 5)
+    assisted = [r.diagnostics for r in results[1:]]
+    assert all(r.surrogate_used for r in results[1:])
+    assert len({d["surrogate_training_schema_signature"] for d in assisted}) == 1
+    assert len({d["surrogate_training_content_digest"] for d in assisted}) == 4
+    assert [d["gpsaf_error_batches"] for d in assisted] == [1, 2, 3, 4]
+    assert assisted[0]["beta_error_ready"] is False
+    for d in assisted[1:]:
+        assert d["surrogate_training_start"] == "started"
+        assert d["surrogate_training_lag"] == 1
+        assert d["beta_error_ready"] and d["beta_iterations"] == 1
+        assert d["beta_candidate_count"] == 3
+        assert d["beta_selection"] == "history-hypervolume-greedy"
+        assert tuple(d["coverage_reference_point"]) == (1.0, 1.0)
+    assert len(recorded.get_evidence_dataset(root)) == 20
+    runtime.reset_workspace_state(root)
+    assert runtime.latest_state_generation(root, _settings=fitted[4]) == 4
+    strict = replace(fitted[4], sample_metadata_keys=())
+    assert runtime.latest_state_generation(root, _settings=strict) is None
+    viewer = SurrogateWorkspace(root)
+    last = viewer.real_results[-1]
+    comparison = viewer.predict_one(4, last.normalized_values, true_job_name=last.job_name)
+    assert "endpoint" in parse_metadata(comparison.true_sample[0]["metadata"])
+    assert "endpoint" not in parse_metadata(comparison.predicted_sample[0]["metadata"])
 
 
 def test_native_grid_starter_fit_selection_checkpoint_and_resume(tmp_path):

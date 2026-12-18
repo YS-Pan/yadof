@@ -24,6 +24,8 @@
 - Record the requested `infill_selection` policy in diagnostics. Beta phase
   diagnostics distinguish the applied cluster or history-hypervolume selection;
   inactive beta retains the alpha result under its existing readiness gate.
+- Expose `surrogate_training_schema_signature` beside the exact content and
+  provenance digests so a program can diagnose repeated schema resets.
 - Expose explicit start/finish training helpers so the workspace program can start
   evaluation first, start training on prior immutable evidence, and close both
   lifecycles before commit.

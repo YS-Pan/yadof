@@ -86,6 +86,7 @@ def select_gpsaf_generation(
             error_scales = errors.for_interpretation(generation.snapshot.interpretation_fingerprint)
             diagnostics.update(
                 surrogate_component=identity,
+                surrogate_training_schema_signature=training_data.schema_signature,
                 surrogate_training_content_digest=training_data.content_digest,
                 surrogate_training_provenance_digest=training_data.provenance_digest,
                 surrogate_training_row_ids=training_data.row_ids,

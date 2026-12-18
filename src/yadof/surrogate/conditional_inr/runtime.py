@@ -32,7 +32,7 @@ from .checkpoints import (
     write_checkpoint,
 )
 from .metadata import monotonic_time, now_text, record_training_success
-from .grids import axis_key, coordinates
+from .grids import axis_key, coordinates, prediction_payload, variable_grid_signature
 from .native import native_training_data
 from .types import (
     NativeTargets,
@@ -499,6 +499,7 @@ def predict_rawdata_slot_members_at_coordinates(
 def _flatten_raw_samples(
     raw_samples: tuple[RawSample, ...], *, constant_atol: float = 1e-12,
     scale_floor: float = 1e-6,
+    sample_metadata_keys: tuple[str, ...] = (),
 ) -> tuple[RawDataSchema | None, np.ndarray | NativeTargets]:
     samples = _normalize_samples(raw_samples)
     if not samples:
@@ -519,11 +520,12 @@ def _flatten_raw_samples(
             raise ValueError("all surrogate rawData samples must contain the same number of rawData items")
 
     templates = tuple(
-        {str(key): _copy_template_value(value) for key, value in item.items()}
+        _copy_template_value(prediction_payload(item, sample_metadata_keys))
         for item in samples[0]
     )
     native = native_training_data(
-        samples, templates, constant_atol=constant_atol, scale_floor=scale_floor
+        samples, templates, constant_atol=constant_atol, scale_floor=scale_floor,
+        sample_metadata_keys=sample_metadata_keys,
     )
     if native is not None:
         return native
@@ -583,6 +585,10 @@ def _flatten_raw_samples(
         flat_dim=int(y.shape[1]),
         coord_table=coord_table,
         field_ids=field_ids,
+        sample_metadata_keys=sample_metadata_keys,
+        grid_signature=variable_grid_signature(
+            samples, tuple(map(str, range(item_count))), sample_metadata_keys=sample_metadata_keys,
+        ) if sample_metadata_keys else "",
     )
     return schema, np.ascontiguousarray(y, dtype=np.float64)
 
@@ -771,7 +777,8 @@ def train_with_config(
 
     x = _x_matrix(data.normalized_variables)
     schema, y = _flatten_raw_samples(
-        data.raw_data, constant_atol=settings.constant_atol, scale_floor=settings.target_scale_floor
+        data.raw_data, constant_atol=settings.constant_atol, scale_floor=settings.target_scale_floor,
+        sample_metadata_keys=settings.sample_metadata_keys,
     )
     trainable = bool(
         x.shape[0] >= 2
@@ -974,7 +981,9 @@ def _state_for_config(
             schema=state.schema,
             train_cfg=current_train_cfg,
         )
-        if expected_signature != state.state_signature:
+        if expected_signature != state.state_signature or (
+            state.schema is not None and state.schema.sample_metadata_keys != settings.sample_metadata_keys
+        ):
             with _STATE_LOCK:
                 _STATES.pop(key, None)
             state = None
@@ -1025,6 +1034,8 @@ def _recover_latest_state(
                 or payload.get("training_policy") != TRAINING_POLICY):
             continue
         payload = validate_manifest_identity(payload)
+        if tuple(payload["schema"].get("sample_metadata_keys", ())) != settings.sample_metadata_keys:
+            continue
         if not payload.get("member_count") or payload["train_cfg"] != asdict(train_cfg):
             continue
         # A lagged fit precedes the latest completed batch. Rebuild its original
@@ -1036,6 +1047,7 @@ def _recover_latest_state(
             schema, _ = _flatten_raw_samples(
                 data.raw_data[:count], constant_atol=settings.constant_atol,
                 scale_floor=settings.target_scale_floor,
+                sample_metadata_keys=settings.sample_metadata_keys,
             )
             current_count = count
         if schema is None or not schema.n_fields:

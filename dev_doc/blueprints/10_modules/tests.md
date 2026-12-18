@@ -102,6 +102,9 @@ for separately authorized real adapter smoke or performance work.
 - independent axis lengths and physical coordinates, implicit axes, unchanged
   dense grids, field/design weights, real CPU training, lagged checkpoint
   recovery, measured-coordinate viewer errors and damaged member recovery,
+  optional annotation isolation, stable layout across growing histories,
+  concurrent evaluation and training with a synchronization barrier, accumulated
+  GPSAF errors and executed beta hypervolume selection after warmup,
   model setup, training handle, prediction and posterior exceptions,
   mixed-schema and non-finite training rejection before selection and after
   evaluation, real-only continuation with preserved budgets, pending training

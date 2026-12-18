@@ -9,4 +9,5 @@ Use per-position scaling for a shared field, and a design-balanced center and
 variance for a variable field. Return the first grid and compatible inverse
 scaler for predicted rawData, plus all per-design observations for training.
 Recovery repeats this construction on the recorded prefix before checking the
-checkpoint signature.
+checkpoint signature. Hash ordered samples with the declared annotation keys
+and retain that declaration alongside the sanitized prediction templates.

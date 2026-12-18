@@ -133,6 +133,15 @@ per field. Field identities, rank, dtype, units, axis definitions and other
 metadata must agree. Targets must be finite and real, and normalized design
 parameters must be valid. Other components retain their own input requirements.
 
+For a task that annotates individual measurements during cleaning, declare
+the top-level metadata keys in `submit/optimization.py`, for example
+`conditional_inr(sample_metadata_keys=("endpoint", "tail_filter"))`. Declare
+the same keys in the program identity. Each key may be absent or differ across
+samples. Real costs and the training content digest retain the original values.
+Predictions omit these annotations, so cost code must support their absence.
+Field names, axes, units and other structural definitions remain strict.
+With an empty declaration all metadata stays subject to the usual checks.
+
 The network learns from observed coordinate/value pairs. Training neither pads
 nor interpolates them. Each field uses a common coordinate frame spanning all its
 designs. Designs and fields receive equal loss weight regardless of point count.

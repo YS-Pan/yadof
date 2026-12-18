@@ -12,8 +12,11 @@ A program evidence view shares one `RunTrainingStatus`. A failed model-only
 request, including an invalid row selection, records the first stage, bounded
 reason and generation. Report it once and return empty training values until
 the command ends. Standalone calls and direct construction remain strict.
-Default to exact templates. Opt-in `allow_variable_grids` permits only sampling
-changes after verifying the original structured sample and static descriptors.
+Default to exact templates. Opt-in `allow_variable_grids` permits sampling
+changes and declared `sample_metadata_keys` after verifying the original
+structured sample and static descriptors. Use the same layout signature for
+uniform and mixed grids. Hash the exact template or the full ordered grid
+digest into content, retaining annotations and the original sample objects.
 It reads through the evidence handle's private shared-sample path, uses a retained
 schema template when available, and hashes contiguous arrays without allocating
 full byte copies. Mutable caller inputs are isolated on first construction;

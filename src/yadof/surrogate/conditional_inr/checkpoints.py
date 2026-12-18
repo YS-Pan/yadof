@@ -105,6 +105,8 @@ def schema_payload(schema: RawDataSchema | None) -> dict[str, object]:
     )
     if schema.grid_signature:
         payload["grid_signature"] = schema.grid_signature
+    if schema.sample_metadata_keys:
+        payload["sample_metadata_keys"] = list(schema.sample_metadata_keys)
     return payload
 
 def _write_auxiliary_artifact(state: SurrogateState, staging_dir: Path) -> None:

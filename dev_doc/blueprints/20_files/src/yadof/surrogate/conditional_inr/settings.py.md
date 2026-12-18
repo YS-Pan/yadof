@@ -10,6 +10,8 @@
 - Define and validate the authoritative defaults used by the public conditional-INR
   factories and the internal modeling artifact config.
 - Produce the stable JSON-safe semantic payload consumed by strategy identity.
+- Freeze unique top-level sample annotation names in sorted order and reject
+  structural metadata names. Omit the empty declaration from identity.
 
 ## Invariants
 

@@ -23,7 +23,7 @@ def _field_statistics(values, floor):
     return center, max(float(np.sqrt(variance)), floor)
 
 
-def native_training_data(samples, templates, *, constant_atol, scale_floor):
+def native_training_data(samples, templates, *, constant_atol, scale_floor, sample_metadata_keys=()):
     """Return None for the existing common-grid path, including legacy bundles."""
     if len(samples) < 2 or any(
         "metadata" not in item or not ("values" in item or "data" in item)
@@ -37,7 +37,9 @@ def native_training_data(samples, templates, *, constant_atol, scale_floor):
     ]
     if not any(changed):
         return None
-    signature = variable_grid_signature(samples, tuple(map(str, range(len(templates)))))
+    signature = variable_grid_signature(
+        samples, tuple(map(str, range(len(templates)))), sample_metadata_keys=sample_metadata_keys,
+    )
     slots = []
     means, scales = [], []
     query_parts = [[] for _ in samples]
@@ -92,6 +94,7 @@ def native_training_data(samples, templates, *, constant_atol, scale_floor):
     # The first real grid defines the prediction/real-cost interface only.
     schema = RawDataSchema(
         templates, tuple(slots), offset, rows[0].coordinates, rows[0].field_ids, signature,
+        sample_metadata_keys=sample_metadata_keys,
     )
     scaler = TargetScaler(np.concatenate(means), np.concatenate(scales))
     return schema, NativeTargets(rows, scaler)

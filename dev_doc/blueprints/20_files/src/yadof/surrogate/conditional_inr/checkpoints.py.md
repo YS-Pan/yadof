@@ -36,6 +36,8 @@
   the consuming strategy without rewriting these legacy GPSAF artifacts.
 
 Variable-grid manifests include the ordered grid signature and field bounds in
-the existing schema identity. Omit both extensions for common-grid models. The
+the existing schema identity. A nonempty sample metadata declaration adds its
+keys and binds ordered annotations in the grid signature even on a common grid.
+Omit both extensions for common-grid models with no declared annotations. The
 auxiliary archive retains reference queries and inverse scaling. A matching
 committed model with a damaged member fails recovery.

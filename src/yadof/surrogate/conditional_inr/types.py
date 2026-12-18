@@ -43,6 +43,7 @@ class RawDataSchema:
     coord_table: np.ndarray
     field_ids: np.ndarray
     grid_signature: str = ""
+    sample_metadata_keys: tuple[str, ...] = ()
 
     @property
     def n_fields(self) -> int:

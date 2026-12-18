@@ -44,6 +44,9 @@
 - For a lagged publication rebuild the recorded training prefix and verify its
   complete grid signature and bounds. Missing or corrupt matching artifacts
   and member projection exceptions propagate to the model guard.
+- Require matching sample metadata declarations in memory and at recovery.
+  Preserve annotations in the ordered digest for both common and varying grids.
+  Remove them only when preparing prediction templates.
 - Stored-grid queries reuse the original coordinate normalization and scaler
   entries. Off-grid queries linearly interpolate target mean/scale, clamp scaler
   extrapolation to endpoint values, and leave the decoder coordinate unclipped.

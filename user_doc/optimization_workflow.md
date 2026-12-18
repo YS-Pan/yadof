@@ -752,6 +752,15 @@ For direct construction of `SurrogateTrainingData`, opt in with
 `allow_variable_grids=True` only for components supporting that layout.
 Shared-grid components keep the exact schema check by default.
 
+For Conditional INR, `training.schema_signature` describes field compatibility
+across generations. It stays stable when the first unequal grid arrives, more
+rows arrive, or declared sample annotations change. Use `training.content_digest`
+to identify exact fit inputs. The checkpoint's `grid_signature` binds the ordered
+grids of the fitted history. Comparing either digest with the growing history
+to decide when to prefit would block evaluation and repeatedly discard GPSAF
+errors. Keep one `GPSAFErrorState` in the run and follow the [GPSAF warmup
+and training sequence](gpsaf.md).
+
 With `step.evidence_dataset()`, a failed training request returns an empty
 training value. The first model failure disables further fits, error estimation,
 checkpoint use and assisted selection for this command. GPSAF and posterior

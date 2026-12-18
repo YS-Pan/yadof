@@ -209,10 +209,12 @@ errors occur outside this boundary.
 
 Conditional INR opts into a second compatibility check after an exact template
 mismatch. `conditional_inr/grids.py` preserves field order, main keys, rank,
-dtypes, units, static data and metadata. Only sampling extents and physical
-axis vectors may vary. Require finite numeric 1D axes of the corresponding
-length, using positional indices when absent. Bind each ordered grid into the
-schema digest. `conditional_inr/native.py` prepares query rows without padding
+dtypes, units, static data and metadata. Only sampling extents, physical
+axis vectors and declared sample annotations may vary. Require finite numeric
+1D axes of the corresponding length, using positional indices when absent.
+Hash the invariant layout for cross-generation compatibility and bind ordered
+grids and annotations into the fit digest. Omit annotations from predictions.
+`conditional_inr/native.py` prepares query rows without padding
 or interpolation, preserves dense handling on shared grids and gives each
 design equal influence on variable-field normalization. Use the first training
 grid for reconstructed rawData and current-cost projection.
